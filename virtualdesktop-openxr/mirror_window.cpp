@@ -42,7 +42,11 @@ namespace virtualdesktop_openxr {
             WNDCLASSEX wndClassEx = {sizeof(wndClassEx)};
             wndClassEx.lpfnWndProc = wndProcWrapper;
             wndClassEx.style = CS_HREDRAW | CS_VREDRAW;
+            #ifdef PHANTOM_HMD
+            wndClassEx.lpszClassName = L"PhantomHMDMirrorWindow";
+#else
             wndClassEx.lpszClassName = L"VirtualDesktopOpenXRMirrorWindow";
+#endif
             CHECK_MSG(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                          (LPCWSTR)&wndProcWrapper,

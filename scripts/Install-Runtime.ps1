@@ -1,9 +1,9 @@
-if (Test-Path "virtualdesktop-openxr.json") {
+if (Test-Path "phantomhmd-openxr.json") {
 	$RegistryPath = "HKLM:\Software\Khronos\OpenXR\1"
-	$JsonPath = Join-Path "$PSScriptRoot" "virtualdesktop-openxr.json"
-} elseif (Test-Path "virtualdesktop-openxr-32.json") {
+	$JsonPath = Join-Path "$PSScriptRoot" "phantomhmd-openxr.json"
+} elseif (Test-Path "phantomhmd-openxr-32.json") {
 	$RegistryPath = "HKLM:\Software\WOW6432Node\Khronos\OpenXR\1"
-	$JsonPath = Join-Path "$PSScriptRoot" "virtualdesktop-openxr-32.json"
+	$JsonPath = Join-Path "$PSScriptRoot" "phantomhmd-openxr-32.json"
 } else {
 	Exit
 }

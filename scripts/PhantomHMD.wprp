@@ -11,7 +11,7 @@
       <Buffers Value="40"/>
     </EventCollector>
 
-    <EventProvider Name="CBF3ADCD-42B1-4C38-930B-91980AF201F6" Id="VirtualDesktopOpenXR" />
+    <EventProvider Name="1E39431A-ABA7-4149-BE86-8E9971EAB571" Id="PhantomHMD" />
     <EventProvider Name="CBF3ADCD-42B1-4C38-830B-91980AF201F5" Id="OpenXRToolkit" />
 
     <!-- Watson logging -->
@@ -22,11 +22,11 @@
     <!-- Debug layer traces (only works when debug layer is enabled) -->
     <EventProvider Name="F1FF64EF-FAF3-5699-8E51-F6EC2FBD97D1" Id="Microsoft-Windows-DXGIDebug" />
 
-    <Profile Id="VirtualDesktopOpenXR.Verbose.File" LoggingMode="File" Name="VirtualDesktopOpenXR" DetailLevel="Verbose" Description="Collect traces for the VirtualDesktop OpenXR implementation" Default="true">
+    <Profile Id="PhantomHMD.Verbose.File" LoggingMode="File" Name="PhantomHMD" DetailLevel="Verbose" Description="Collect traces for the PhantomHMD OpenXR runtime" Default="true">
       <Collectors>
         <EventCollectorId Value="EventCollector">
           <EventProviders>
-            <EventProviderId Value="VirtualDesktopOpenXR"/>
+            <EventProviderId Value="PhantomHMD"/>
             <EventProviderId Value="OpenXRToolkit"/>
             <EventProviderId Value="Microsoft.Windows.FaultReporting" />
             <EventProviderId Value="Microsoft.Windows.WindowsErrorReporting" />

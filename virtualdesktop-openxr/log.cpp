@@ -36,10 +36,17 @@ namespace {
 namespace virtualdesktop_openxr::log {
     extern std::ofstream logStream;
 
+#ifdef PHANTOM_HMD
+    // {1e39431a-aba7-4149-be86-8e9971eab571}
+    TRACELOGGING_DEFINE_PROVIDER(g_traceProvider,
+                                 "PhantomHMD",
+                                 (0x1e39431a, 0xaba7, 0x4149, 0xbe, 0x86, 0x8e, 0x99, 0x71, 0xea, 0xb5, 0x71));
+#else
     // {cbf3adcd-42b1-4c38-830b-91980af201f6}
     TRACELOGGING_DEFINE_PROVIDER(g_traceProvider,
                                  "VirtualDesktopOpenXR",
                                  (0xcbf3adcd, 0x42b1, 0x4c38, 0x93, 0x0b, 0x91, 0x98, 0x0a, 0xf2, 0x01, 0xf6));
+#endif
 
     TraceLoggingActivity<g_traceProvider> g_traceActivity;
 

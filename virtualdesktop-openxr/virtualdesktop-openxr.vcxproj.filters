@@ -189,12 +189,12 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="virtualdesktop-openxr.json" />
+    <None Include="phantomhmd-openxr.json" />
     <None Include="framework\dispatch_generator.py">
       <Filter>Framework</Filter>
     </None>
     <None Include="packages.config" />
-    <None Include="virtualdesktop-openxr-32.json" />
+    <None Include="phantomhmd-openxr-32.json" />
     <None Include="virtualdesktop-openxr.def" />
     <None Include="Common.hlsli">
       <Filter>Shaders</Filter>

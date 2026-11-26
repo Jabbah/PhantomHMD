@@ -105,43 +105,43 @@
     <LinkIncremental>true</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr</TargetName>
+    <TargetName>phantomhmd-openxr</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr-32</TargetName>
+    <TargetName>phantomhmd-openxr-32</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr</TargetName>
+    <TargetName>phantomhmd-openxr</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseBundle|x64'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr</TargetName>
+    <TargetName>phantomhmd-openxr</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr-32</TargetName>
+    <TargetName>phantomhmd-openxr-32</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseBundle|Win32'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)\bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)\obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <TargetName>virtualdesktop-openxr-32</TargetName>
+    <TargetName>phantomhmd-openxr-32</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;STANDALONE_RUNTIME;_DEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;STANDALONE_RUNTIME;_DEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -158,9 +158,9 @@
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Standalone)/g" $(ProjectDir)\$(ProjectName).json &gt; $(OutDir)\$(ProjectName).json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -209,7 +209,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;STANDALONE_RUNTIME;_DEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;STANDALONE_RUNTIME;_DEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -226,9 +226,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Standalone)/g" $(ProjectDir)\$(ProjectName)-32.json &gt; $(OutDir)\$(ProjectName)-32.json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -279,7 +279,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;STANDALONE_RUNTIME;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;STANDALONE_RUNTIME;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -298,9 +298,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Standalone)/g" $(ProjectDir)\$(ProjectName).json &gt; $(OutDir)\$(ProjectName).json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -351,7 +351,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -370,9 +370,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Bundled)/g" $(ProjectDir)\$(ProjectName).json &gt; $(OutDir)\$(ProjectName).json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -423,7 +423,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;STANDALONE_RUNTIME;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;STANDALONE_RUNTIME;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -442,9 +442,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Standalone)/g" $(ProjectDir)\$(ProjectName)-32.json &gt; $(OutDir)\$(ProjectName)-32.json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -495,7 +495,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>RUNTIME_NAMESPACE=virtualdesktop_openxr;PHANTOM_HMD;NDEBUG;_WINDOWS;_USRDLL;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
@@ -514,9 +514,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ModuleDefinitionFile>virtualdesktop-openxr.def</ModuleDefinitionFile>
     </Link>
     <PostBuildEvent>
-      <Command>..\scripts\sed.exe "s/VirtualDesktopXR/VirtualDesktopXR (Bundled)/g" $(ProjectDir)\$(ProjectName)-32.json &gt; $(OutDir)\$(ProjectName)-32.json
+      <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
-copy ..\scripts\VirtualDesktopOpenXR.wprp $(OutDir)
+copy ..\scripts\PhantomHMD.wprp $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -672,9 +672,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <None Include="Common.hlsli" />
     <None Include="framework\dispatch_generator.py" />
     <None Include="packages.config" />
-    <None Include="virtualdesktop-openxr-32.json" />
+    <None Include="phantomhmd-openxr-32.json" />
     <None Include="virtualdesktop-openxr.def" />
-    <None Include="virtualdesktop-openxr.json" />
+    <None Include="phantomhmd-openxr.json" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="resource.rc" />
