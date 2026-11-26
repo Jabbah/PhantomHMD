@@ -1,14 +1,54 @@
-# An implementation of the OpenXR 1.0 and 1.1 standard for Virtual Desktop
+# PhantomHMD
 
-This program is an implementation of the OpenXR 1.0 and 1.1 standard for Virtual Desktop on Windows. It allows you to run OpenXR applications without SteamVR.
+**Work in progress.** PhantomHMD is a desktop OpenXR runtime for testing VR applications without wearing a headset. It pretends to be a headset and shows the rendered views in a window on your desktop; mouse and keyboard stand in for head and eye tracking.
 
-DISCLAIMER: This runtime is not officially conformant per Khronos standards: it cannot be called "conformant" nor use the OpenXR trademark and logo. However, VDXR implements all features in the core OpenXR 1.0 and 1.1 specification and passes the majority of OpenXR conformance tests and the reason for not seeking official conformance is the required adopter fee (several thousand dollars).
+The main goal is testing **Varjo quad views** (`XR_VARJO_quad_views` + `XR_VARJO_foveated_rendering`) with an emulated, mouse-driven eye gaze, on machines that have no eye-tracked headset.
 
-DISCLAIMER: This software is distributed as-is, without any warranties or conditions of any kind. Use at your own risks.
+PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbucchia/VirtualDesktop-OpenXR) (VDXR) by Matthieu Bucchianeri, and builds on its `OVRNull` fake headset backend. It is not affiliated with or endorsed by Virtual Desktop, Inc. or the upstream author.
 
-# Details and instructions on the Wiki: https://github.com/mbucchia/VirtualDesktop-OpenXR/wiki
+## Status
 
-## Contributors
+| Feature | State |
+|---|---|
+| Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset | Works (inherited from VDXR's OVRNull) |
+| Independent of Virtual Desktop (always uses the emulated headset) | Works |
+| Viewer window, mouse/keyboard head control | Planned |
+| Varjo quad views, emulated foveated gaze | Planned |
+| Inspection overlays, capture, performance HUD | Planned |
+
+## Using it
+
+PhantomHMD is not installed system-wide. Point an app at it with the `XR_RUNTIME_JSON` environment variable:
+
+```
+set XR_RUNTIME_JSON=<path>\bin\x64\Release\phantomhmd-openxr.json
+```
+
+For Steam games, which can relaunch themselves through Steam and lose the variable, use a small wrapper `.cmd` that sets the variable and then runs `start "" /wait %*`. Put it in the game's launch options as `"<path>\xr-launch.cmd" %command%`.
+
+The log is written to `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
+
+## Building
+
+Visual Studio 2022 with the Windows SDK, after a recursive clone:
+
+```
+msbuild VirtualDesktop-OpenXR.sln -t:restore -p:RestorePackagesConfig=true
+msbuild OVRNull\OVRNull.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=<repo>\
+msbuild virtualdesktop-openxr\virtualdesktop-openxr.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=<repo>\
+```
+
+`SolutionDir` must use backslashes. The output goes to `bin\x64\Release\`: `phantomhmd-openxr.dll`, its manifest `phantomhmd-openxr.json`, and `LibOVRRT64_1.dll` (OVRNull).
+
+PhantomHMD-specific changes to upstream files are guarded by `#ifdef PHANTOM_HMD`, so upstream changes can still be merged.
+
+DISCLAIMER: This runtime is not conformant per Khronos standards and cannot use the OpenXR trademark or logo. It is distributed as-is, without any warranties or conditions of any kind. Use at your own risk.
+
+## Credits and licence
+
+MIT licence; see [LICENSE](LICENSE). The upstream copyright and notices are kept.
+
+PhantomHMD is built on VirtualDesktop-OpenXR. Its contributors:
 
 - Matthieu Bucchianeri
 - Guy Godin (Virtual Desktop)
@@ -23,8 +63,4 @@ Additional contributions:
 - Mathias Peter Nordskog (bug fixes)
 - Pavel Skakov (bug fixes, on original PimaxXR)
 
-## Donate
-
-Donations are welcome and totally optional. Please use [my GitHub sponsorship page](https://github.com/sponsors/mbucchia) to make one-time or recurring donations!
-
-Thank you!
+If you find VDXR useful, consider supporting its author through [their GitHub sponsorship page](https://github.com/sponsors/mbucchia).
