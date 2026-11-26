@@ -260,6 +260,7 @@ namespace virtualdesktop_openxr {
                 true;
 #endif
             if (!useOwnInjectionMethod) {
+#ifndef PHANTOM_HMD
                 Log("Using Virtual Desktop ovr_Detect() injection path\n");
 
                 // We make sure that ovr_Detect() succeeds by injecting Virtual Desktop.
@@ -277,6 +278,7 @@ namespace virtualdesktop_openxr {
 
                     LoadLibraryW(path.c_str());
                 }
+#endif
             } else {
 #ifdef _WIN64
                 Log("Using VDXR ovr_Detect() injection path\n");

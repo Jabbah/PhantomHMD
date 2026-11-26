@@ -302,7 +302,7 @@ namespace virtualdesktop_openxr {
     }
 
     bool OpenXrRuntime::initializeOVR() {
-#ifndef LOAD_LOCAL_LIBOVR
+#if !defined(LOAD_LOCAL_LIBOVR) && !defined(PHANTOM_HMD)
 #ifndef STANDALONE_RUNTIME
         // The bundled runtime is meant to only work with Virtual Desktop.
         m_useOculusRuntime = false;
@@ -338,7 +338,7 @@ namespace virtualdesktop_openxr {
         }
 #endif
 #else
-        // Load the LibOVR local to our folder.
+        // Load the LibOVR local to our folder (PhantomHMD: always OVRNull, even if Virtual Desktop is running).
         m_useOculusRuntime = true;
         const std::wstring overridePath = dllHome.wstring() + L"\\";
 #endif
@@ -530,8 +530,10 @@ namespace virtualdesktop_openxr {
             m_cachedHmdInfo = hmdInfo;
             Log("Device is: %s (%d)\n", m_cachedHmdInfo.ProductName, m_cachedHmdInfo.Type);
 
+#ifndef PHANTOM_HMD
             // Try initializing the body and eye tracking data through Virtual Desktop.
             initializeBodyTrackingMmf();
+#endif
 
             // We must latch the body tracking capabilities now, as they are not allowed to change later during the
             // lifetime of the system.
