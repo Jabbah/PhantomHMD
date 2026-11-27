@@ -25,6 +25,7 @@
 #include "constantsbuffer.h"
 #include "log.h"
 #include "driver.h"
+#include "layers.h"
 #include "utils.h"
 
 #include "ReprojectVS.h"
@@ -49,6 +50,14 @@ namespace {
             ovrTextureSwapChainDesc desc{};
             uint32_t lastCommittedIndex{0};
         };
+
+        // PhantomHMD: the image the app last committed. lastCommittedIndex is one past the app's current image
+        // (see GetSwapchainImageIndex()), so the last committed image is two behind it. Reading lastCommittedIndex
+        // itself shows an older image, which for a layer that is only written once (static UI) is never filled.
+        static uint32_t GetLastCommittedImage(const Swapchain& swapchain) {
+            const uint32_t length = !swapchain.desc.StaticImage ? k_SwapchainLength : 1;
+            return (swapchain.lastCommittedIndex + 2 * length - 2) % length;
+        }
 
       public:
         NullDriver() {
@@ -157,6 +166,9 @@ namespace {
                     winrt::check_hresult(
                         m_submissionDevice->CreateSamplerState(&desc, m_linearSampler.ReleaseAndGetAddressOf()));
                 }
+
+                // PhantomHMD: quad and cylinder layers in the mirror.
+                m_layerCompositor.Initialize(m_submissionDevice.Get());
             }
 
             if (!m_serverThread.joinable()) {
@@ -475,6 +487,21 @@ namespace {
             m_submissionContext->OMSetDepthStencilState(m_noDepthTestState.Get(), 0xff);
             m_submissionContext->OMSetBlendState(m_blendState.Get(), nullptr, 0xffffffff);
 
+            // PhantomHMD: the eye poses that quad and cylinder layers are drawn from. Until a projection layer gives
+            // its render poses, use the current head pose.
+            ovrPosef headToEye[ovrEye_Count];
+            ovrPosef eyeInWorld[ovrEye_Count];
+            {
+                LARGE_INTEGER now{};
+                QueryPerformanceCounter(&now);
+                const OVR::Posef head = GetHmdPose(QpcToOvrTime(now)).ThePose;
+                std::shared_lock lock(m_hmdPoseMutex);
+                for (uint32_t eye = 0; eye < ovrEye_Count; eye++) {
+                    headToEye[eye] = m_eyePose[eye];
+                    eyeInWorld[eye] = head * OVR::Posef(m_eyePose[eye]);
+                }
+            }
+
             {
                 std::shared_lock lock(m_swapchainMutex);
 
@@ -503,6 +530,10 @@ namespace {
                         const auto eyeFov = &layer->EyeFov;
 
                         m_submissionContext->VSSetShader(m_reprojectVS.Get(), nullptr, 0);
+                        // PhantomHMD: re-bind what a quad or cylinder layer may have replaced.
+                        m_submissionContext->VSSetConstantBuffers(0, 1, m_constantsBuffer.GetAddressOf());
+                        m_submissionContext->PSSetConstantBuffers(0, 1, m_constantsBuffer.GetAddressOf());
+                        m_submissionContext->PSSetShader(m_reprojectPS.Get(), nullptr, 0);
 
                         ConstantsBuffer constants{};
                         constants.flipY = layer->Header.Flags & ovrLayerFlag_TextureOriginAtBottomLeft;
@@ -525,6 +556,9 @@ namespace {
                             }
                             Swapchain* swapchainObject = (Swapchain*)swapchain;
 
+                            // PhantomHMD: later quad and cylinder layers line up with the scene they're drawn over.
+                            eyeInWorld[eye] = eyeFov->RenderPose[eye];
+
                             constants.imageRectNormalized.offset = {
                                 (float)eyeFov->Viewport[eye].Pos.x / swapchainObject->desc.Width,
                                 (float)eyeFov->Viewport[eye].Pos.y / swapchainObject->desc.Height};
@@ -545,19 +579,50 @@ namespace {
                             viewport.MaxDepth = 1.f;
                             m_submissionContext->RSSetViewports(1, &viewport);
                             m_submissionContext->PSSetShaderResources(
-                                0, 1, swapchainObject->SRVs[swapchainObject->lastCommittedIndex].GetAddressOf());
+                                0, 1, swapchainObject->SRVs[GetLastCommittedImage(*swapchainObject)].GetAddressOf());
 
                             if (m_mirrorRTV) {
                                 m_submissionContext->Draw(3, 0);
                             }
                         }
 
-                    } else if (layer->Header.Type == ovrLayerType_Quad) {
-                        // TODO: Compose quad layers to mirror.
+                    } else if (layer->Header.Type == ovrLayerType_Quad ||
+                               layer->Header.Type == ovrLayerType_Cylinder) {
+                        // PhantomHMD: compose quad and cylinder layers (menus, HUDs) to the mirror.
+                        static_assert(offsetof(decltype(layer->Quad), ColorTexture) ==
+                                      offsetof(decltype(layer->Cylinder), ColorTexture));
+                        const auto swapchain = layer->Quad.ColorTexture;
+                        if (!m_mirrorRTV || !m_swapchains.count(swapchain)) {
+                            continue;
+                        }
+                        Swapchain* swapchainObject = (Swapchain*)swapchain;
+                        const bool headLocked = layer->Header.Flags & ovrLayerFlag_HeadLocked;
+                        for (uint32_t eye = 0; eye < ovrEye_Count; eye++) {
+                            if (layer->Header.Flags & (eye == ovrEye_Left ? ovrnull::layers::ovrLayerFlag_DisableLeft
+                                                                          : ovrnull::layers::ovrLayerFlag_DisableRight)) {
+                                continue;
+                            }
+
+                            D3D11_VIEWPORT viewport{};
+                            viewport.Width = m_mirrorWidth / 2.f;
+                            viewport.TopLeftX = eye * viewport.Width;
+                            viewport.Height = (float)m_mirrorHeight;
+                            viewport.MaxDepth = 1.f;
+
+                            m_layerCompositor.Draw(
+                                m_submissionContext.Get(),
+                                *layer,
+                                swapchainObject->SRVs[GetLastCommittedImage(*swapchainObject)].Get(),
+                                swapchainObject->desc.Width,
+                                swapchainObject->desc.Height,
+                                headLocked ? headToEye[eye] : eyeInWorld[eye],
+                                m_eyeFov[eye],
+                                viewport);
+                        }
                     } else if (layer->Header.Type == ovrLayerType_Disabled) {
                         // Nothing to do here.
                     } else {
-                        // This type of layer (eg: cylinder, cube) is not supported. Skip it.
+                        // This type of layer (eg: cube) is not supported. Skip it.
                     }
                 }
             }
@@ -753,6 +818,7 @@ namespace {
         ComPtr<ID3D11DepthStencilState> m_noDepthTestState;
         ComPtr<ID3D11BlendState> m_blendState;
         ComPtr<ID3D11SamplerState> m_linearSampler;
+        ovrnull::layers::LayerCompositor m_layerCompositor;
 
         float m_displayRate{};
         float m_photonsTime{0};
