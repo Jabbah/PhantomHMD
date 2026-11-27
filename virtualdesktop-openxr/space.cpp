@@ -360,6 +360,7 @@ namespace virtualdesktop_openxr {
 #ifdef PHANTOM_HMD
         const uint32_t viewCount = getViewCount(viewLocateInfo->viewConfigurationType);
         const bool foveated = isFoveatedRenderingActive(viewLocateInfo->next);
+        logLocateViewsCall(viewLocateInfo->viewConfigurationType, viewCapacityInput, foveated);
 #else
         const uint32_t viewCount = xr::StereoView::Count;
 #endif

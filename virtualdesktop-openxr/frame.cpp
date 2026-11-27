@@ -656,6 +656,9 @@ namespace virtualdesktop_openxr {
                               TLArg(xr::ToString(proj.views[viewIndex].fov).c_str(), "Fov"));
 
             if (!Quaternion::IsNormalized(proj.views[viewIndex].pose.orientation)) {
+#ifdef PHANTOM_HMD
+                logInvalidPose("projection view", viewIndex, proj.views[viewIndex].pose);
+#endif
                 return XR_ERROR_POSE_INVALID;
             }
 
@@ -883,6 +886,9 @@ namespace virtualdesktop_openxr {
         layer.Header.Type = isCylinder ? ovrLayerType_Cylinder : ovrLayerType_Quad;
 
         if (!Quaternion::IsNormalized(quad.pose.orientation)) {
+#ifdef PHANTOM_HMD
+            logInvalidPose(isCylinder ? "cylinder layer" : "quad layer", m_precompositor.layerIndex, quad.pose);
+#endif
             return XR_ERROR_POSE_INVALID;
         }
 

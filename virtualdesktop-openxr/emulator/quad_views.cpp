@@ -122,6 +122,42 @@ namespace virtualdesktop_openxr {
         return makeInnerFov(outer, foveated ? k_foveatedInnerFovFraction : k_innerFovFraction, 0.f, 0.f);
     }
 
+    // Diagnostics: the app gets only an error code for a rejected pose, so say which pose it was (first few only).
+    void OpenXrRuntime::logInvalidPose(const char* what, uint32_t index, const XrPosef& pose) const {
+        static std::atomic<int> count{0};
+        if (count++ < 10) {
+            ErrorLog("Invalid pose in xrEndFrame: %s %u, orientation (%f, %f, %f, %f) position (%f, %f, %f)\n",
+                     what,
+                     index,
+                     pose.orientation.x,
+                     pose.orientation.y,
+                     pose.orientation.z,
+                     pose.orientation.w,
+                     pose.position.x,
+                     pose.position.y,
+                     pose.position.z);
+            // Seen in testing: OpenXR Toolkit passes only the 2 stereo views on, and the inner views arrive empty.
+            if (m_isQuadSession && index >= xr::StereoView::Count && pose.orientation.x == 0 &&
+                pose.orientation.y == 0 && pose.orientation.z == 0 && pose.orientation.w == 0) {
+                ErrorLog("An inner (focus) view is empty. An API layer that doesn't support quad views may be dropping "
+                         "it (OpenXR Toolkit does): disable it, e.g. DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1\n");
+            }
+        }
+    }
+
+    // Diagnostics: log each distinct way the app calls xrLocateViews().
+    void OpenXrRuntime::logLocateViewsCall(XrViewConfigurationType type, uint32_t capacity, bool foveated) const {
+        static std::mutex mutex;
+        static std::set<std::tuple<int, uint32_t, bool>> seen;
+        std::unique_lock lock(mutex);
+        if (seen.insert({(int)type, capacity, foveated}).second) {
+            Log("xrLocateViews: %s, capacity %u%s\n",
+                isQuadViewConfiguration(type) ? "quad views" : xr::ToCString(type),
+                capacity,
+                foveated ? ", foveated" : "");
+        }
+    }
+
     float OpenXrRuntime::getViewPixelDensity(XrViewConfigurationType type, uint32_t viewIndex) const {
         if (!isQuadViewConfiguration(type)) {
             return 1.f;
@@ -263,6 +299,7 @@ namespace virtualdesktop_openxr {
                               TLArg(xr::ToString(view.fov).c_str(), "Fov"));
 
             if (!Quaternion::IsNormalized(view.pose.orientation)) {
+                logInvalidPose("projection view", viewIndex, view.pose);
                 return XR_ERROR_POSE_INVALID;
             }
             if (!m_swapchains.count(view.subImage.swapchain)) {

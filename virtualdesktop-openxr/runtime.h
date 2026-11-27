@@ -647,6 +647,8 @@ namespace virtualdesktop_openxr {
         ID3D11ShaderResourceView* getQuadViewSRV(Swapchain& xrSwapchain, uint32_t slice);
         void initializeQuadCompositorResources();
         void cleanupQuadCompositorResources();
+        void logInvalidPose(const char* what, uint32_t index, const XrPosef& pose) const;
+        void logLocateViewsCall(XrViewConfigurationType type, uint32_t capacity, bool foveated) const;
 #endif
 
         // visibility_mask.cpp
