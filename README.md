@@ -14,7 +14,8 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 | Independent of Virtual Desktop (always uses the emulated headset) | Works |
 | Viewer window (beside the game, never takes focus), with quad and cylinder UI layers | Works |
 | Mouse/keyboard head control while the game keeps focus | Works |
-| Varjo quad views, emulated foveated gaze | Planned |
+| Varjo quad views (fixed, centred inset; inner views composited into the viewer with an outline) | Works |
+| Emulated foveated gaze | Planned |
 | Inspection overlays, capture, performance HUD | Planned |
 
 ## Using it
