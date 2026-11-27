@@ -54,6 +54,15 @@ namespace phantomhmd {
         constexpr DWORD k_scanNumpad3 = 0x51;
         constexpr DWORD k_scanNumpad5 = 0x4C;
 
+        // Letter keys used while looking (scan codes, so they stay in the same place on non-QWERTY layouts).
+        constexpr DWORD k_scanW = 0x11;
+        constexpr DWORD k_scanS = 0x1F;
+        constexpr DWORD k_scanA = 0x1E;
+        constexpr DWORD k_scanD = 0x20;
+        constexpr DWORD k_scanE = 0x12;
+        constexpr DWORD k_scanQ = 0x10;
+        constexpr DWORD k_scanR = 0x13;
+
         float GetSetting(const char* name, float defaultValue) {
             const auto value = utils::RegGetDword(HKEY_CURRENT_USER, StandaloneRegPrefix, name);
             return value ? (float)value.value() : defaultValue;
@@ -148,11 +157,16 @@ namespace phantomhmd {
             m_qpcFrequency = (double)frequency.QuadPart;
             m_lastIntegration = now.QuadPart;
             RecentreLocked();
-            for (auto& down : m_moveKeyDown) {
-                down = false;
+            for (auto& source : m_moveKeyDown) {
+                for (auto& down : source) {
+                    down = false;
+                }
             }
         }
         m_lookByButton = m_lookByKey = m_looking = m_restoreCursorPending = false;
+        for (uint32_t i = 0; i <= MoveKeyCount; i++) {
+            m_letterOurs[i] = m_letterGames[i] = false;
+        }
         for (auto& swallowed : m_buttonDownSwallowed) {
             swallowed = false;
         }
@@ -172,7 +186,7 @@ namespace phantomhmd {
         m_thread = std::thread([this] { ThreadMain(); });
 
         Log("Head input: hold Mouse Back or Right Ctrl to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
-            "Numpad 5 to recentre\n",
+            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move and R to recentre\n",
             m_radiansPerPixel * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
             m_metersPerSecond);
@@ -289,6 +303,69 @@ namespace phantomhmd {
             return false;
         }
 
+        // Letter keys: head movement only while looking.
+        int letterKey = -1;
+        switch (event.scanCode) {
+        case k_scanW:
+            letterKey = Forward;
+            break;
+        case k_scanS:
+            letterKey = Backward;
+            break;
+        case k_scanA:
+            letterKey = Left;
+            break;
+        case k_scanD:
+            letterKey = Right;
+            break;
+        case k_scanE:
+            letterKey = Up;
+            break;
+        case k_scanQ:
+            letterKey = Down;
+            break;
+        case k_scanR:
+            letterKey = MoveKeyCount;
+            break;
+        }
+        if (letterKey >= 0) {
+            // Whoever got the press keeps the key (including auto-repeat) until it is released.
+            if (down) {
+                if (m_letterGames[letterKey] || (!m_letterOurs[letterKey] && !m_looking)) {
+                    m_letterGames[letterKey] = true;
+                    return false;
+                }
+                const bool firstPress = !m_letterOurs[letterKey];
+                m_letterOurs[letterKey] = true;
+                if (letterKey == MoveKeyCount) {
+                    if (firstPress) {
+                        std::unique_lock lock(m_poseMutex);
+                        RecentreLocked();
+                    }
+                    return true;
+                }
+            } else {
+                if (m_letterGames[letterKey]) {
+                    m_letterGames[letterKey] = false;
+                    return false;
+                }
+                if (!m_letterOurs[letterKey]) {
+                    return false;
+                }
+                m_letterOurs[letterKey] = false;
+                if (letterKey == MoveKeyCount) {
+                    return true;
+                }
+            }
+
+            LARGE_INTEGER now{};
+            QueryPerformanceCounter(&now);
+            std::unique_lock lock(m_poseMutex);
+            IntegrateMovementLocked(now.QuadPart);
+            m_moveKeyDown[1][letterKey] = down;
+            return true;
+        }
+
         int moveKey = -1;
         switch (event.scanCode) {
         case k_scanNumpad8:
@@ -323,7 +400,7 @@ namespace phantomhmd {
         QueryPerformanceCounter(&now);
         std::unique_lock lock(m_poseMutex);
         IntegrateMovementLocked(now.QuadPart);
-        m_moveKeyDown[moveKey] = down;
+        m_moveKeyDown[0][moveKey] = down;
         return true;
     }
 
@@ -451,9 +528,10 @@ namespace phantomhmd {
         const float dt = (float)std::min((now - m_lastIntegration) / m_qpcFrequency, 0.1);
         m_lastIntegration = now;
 
-        const float forward = (m_moveKeyDown[Forward] ? 1.f : 0.f) - (m_moveKeyDown[Backward] ? 1.f : 0.f);
-        const float right = (m_moveKeyDown[Right] ? 1.f : 0.f) - (m_moveKeyDown[Left] ? 1.f : 0.f);
-        const float up = (m_moveKeyDown[Up] ? 1.f : 0.f) - (m_moveKeyDown[Down] ? 1.f : 0.f);
+        const auto held = [&](int key) { return m_moveKeyDown[0][key] || m_moveKeyDown[1][key] ? 1.f : 0.f; };
+        const float forward = held(Forward) - held(Backward);
+        const float right = held(Right) - held(Left);
+        const float up = held(Up) - held(Down);
         if (dt <= 0 || (!forward && !right && !up)) {
             return;
         }

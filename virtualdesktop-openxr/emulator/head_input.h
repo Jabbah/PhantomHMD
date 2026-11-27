@@ -34,6 +34,9 @@
 //   GameInput is not covered.
 // - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
 //   the look keys are always swallowed while the hooks are installed, so they never reach the game.
+// - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
+//   R recentres. Those keys are only taken while looking (a key keeps going to whoever got its press until it is
+//   released), so the game still gets them the rest of the time.
 // - Settings (DWORD values under HKCU\SOFTWARE\PhantomHMD, read when the session is created):
 //     look_sensitivity  millidegrees per pixel of cursor movement (default 150)
 //     look_invert_y     1 to invert pitch (default 0)
@@ -90,13 +93,18 @@ namespace phantomhmd {
         bool m_restoreCursorPending{false};
         // Mouse buttons whose "down" was swallowed, so their "up" must be swallowed too.
         bool m_buttonDownSwallowed[5]{};
+        // Letter keys (W/S/A/D/E/Q, then R): pressed while looking and owned by us until released, or pressed while not
+        // looking and owned by the game until released. Index MoveKeyCount is R (recentre).
+        bool m_letterOurs[MoveKeyCount + 1]{};
+        bool m_letterGames[MoveKeyCount + 1]{};
 
         // Head state (shared with the frame thread).
         std::mutex m_poseMutex;
         float m_yaw{0};
         float m_pitch{0};
         OVR::Vector3f m_position{0, 0, 0};
-        bool m_moveKeyDown[MoveKeyCount]{};
+        // [0] numpad keys, [1] letter keys.
+        bool m_moveKeyDown[2][MoveKeyCount]{};
         LONGLONG m_lastIntegration{0};
         double m_qpcFrequency{1};
 
