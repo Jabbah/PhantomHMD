@@ -62,7 +62,11 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_HANDLE_INVALID;
         }
 
+#ifdef PHANTOM_HMD
+        if (!isSupportedViewConfiguration(viewConfigurationType)) {
+#else
         if (viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 &&
                  viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {
@@ -71,9 +75,21 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_VALIDATION_FAILURE;
         }
 
+#ifdef PHANTOM_HMD
+        if (viewIndex >= getViewCount(viewConfigurationType)) {
+            return XR_ERROR_VALIDATION_FAILURE;
+        }
+        // Quad views: the inner views are inside the visible area, so nothing of them is hidden.
+        if (viewIndex >= xr::StereoView::Count) {
+            visibilityMask->vertexCountOutput = 0;
+            visibilityMask->indexCountOutput = 0;
+            return XR_SUCCESS;
+        }
+#else
         if (viewIndex >= xr::StereoView::Count) {
             return XR_ERROR_VALIDATION_FAILURE;
         }
+#endif
 
         OnceLog("Application uses visibility mask\n");
 

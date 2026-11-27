@@ -658,6 +658,13 @@ namespace virtualdesktop_openxr {
         m_extensionsTable.push_back({XR_EXT_UUID_EXTENSION_NAME, XR_EXT_uuid_SPEC_VERSION});
         m_extensionsTable.push_back({XR_META_HEADSET_ID_EXTENSION_NAME, XR_META_headset_id_SPEC_VERSION});
 
+#ifdef PHANTOM_HMD
+        // Quad views (emulator/quad_views.cpp).
+        m_extensionsTable.push_back({XR_VARJO_QUAD_VIEWS_EXTENSION_NAME, XR_VARJO_quad_views_SPEC_VERSION});
+        m_extensionsTable.push_back(
+            {XR_VARJO_FOVEATED_RENDERING_EXTENSION_NAME, XR_VARJO_foveated_rendering_SPEC_VERSION});
+#endif
+
         // FIXME: Add new extensions here.
     }
 

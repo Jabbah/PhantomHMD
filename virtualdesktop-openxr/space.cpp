@@ -46,6 +46,11 @@ namespace virtualdesktop_openxr {
         if (has_XR_EXT_local_floor || m_apiMinor >= 1) {
             referenceSpaces.push_back(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT);
         }
+#ifdef PHANTOM_HMD
+        if (has_XR_VARJO_foveated_rendering) {
+            referenceSpaces.push_back(XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO);
+        }
+#endif
 
         TraceLoggingWrite(g_traceProvider,
                           "xrEnumerateReferenceSpaces",
@@ -100,7 +105,12 @@ namespace virtualdesktop_openxr {
         if (createInfo->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW &&
             createInfo->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL &&
             createInfo->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE &&
-            createInfo->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT) {
+            createInfo->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT
+#ifdef PHANTOM_HMD
+            && !(createInfo->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO &&
+                 has_XR_VARJO_foveated_rendering)
+#endif
+        ) {
             // TODO: This is likely incorrect, but CTS has the wrong error check.
             // Should return XR_ERROR_VALIDATION_FAILURE.
             return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
@@ -334,7 +344,11 @@ namespace virtualdesktop_openxr {
             }
         }
 
+#ifdef PHANTOM_HMD
+        if (!isSupportedViewConfiguration(viewLocateInfo->viewConfigurationType)) {
+#else
         if (viewLocateInfo->viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (viewLocateInfo->viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 && viewLocateInfo->viewConfigurationType ==
                                         XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {
@@ -343,7 +357,13 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_VALIDATION_FAILURE;
         }
 
-        if (viewCapacityInput && viewCapacityInput < xr::StereoView::Count) {
+#ifdef PHANTOM_HMD
+        const uint32_t viewCount = getViewCount(viewLocateInfo->viewConfigurationType);
+        const bool foveated = isFoveatedRenderingActive(viewLocateInfo->next);
+#else
+        const uint32_t viewCount = xr::StereoView::Count;
+#endif
+        if (viewCapacityInput && viewCapacityInput < viewCount) {
             return XR_ERROR_SIZE_INSUFFICIENT;
         }
 
@@ -353,7 +373,7 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_HANDLE_INVALID;
         }
 
-        *viewCountOutput = xr::StereoView::Count;
+        *viewCountOutput = viewCount;
         TraceLoggingWrite(g_traceProvider, "xrLocateViews", TLArg(*viewCountOutput, "ViewCountOutput"));
 
         if (viewCapacityInput && views) {
@@ -378,8 +398,14 @@ namespace virtualdesktop_openxr {
                         return XR_ERROR_VALIDATION_FAILURE;
                     }
 
+#ifdef PHANTOM_HMD
+                    // Quad views: the inner views 2/3 share the pose of their eye's outer view.
+                    views[i].pose = ovrPoseToXrPose(eyePoses[i % xr::StereoView::Count]);
+                    views[i].fov = getViewFov(viewLocateInfo->viewConfigurationType, i, foveated);
+#else
                     views[i].pose = ovrPoseToXrPose(eyePoses[i]);
                     views[i].fov = m_cachedEyeFov[i];
+#endif
 
                     // Debug option to test reprojection.
                     if (m_jiggleViewRotations) {
@@ -417,6 +443,11 @@ namespace virtualdesktop_openxr {
                     // Store the actual IPD as reported by the runtime so we can restore it later in xrEndFrame().
                     m_lastSeenIpd = overrideIpd(
                         views[xr::StereoView::Left].pose, views[xr::StereoView::Right].pose, m_overrideWorldScale);
+#ifdef PHANTOM_HMD
+                    for (uint32_t i = xr::StereoView::Count; i < *viewCountOutput; i++) {
+                        views[i].pose = views[i % xr::StereoView::Count].pose;
+                    }
+#endif
                 } else {
                     m_lastSeenIpd.reset();
                 }
@@ -592,7 +623,14 @@ namespace virtualdesktop_openxr {
             time = std::max(time, m_lastPredictedDisplayTime - 1'000'000'000);
         }
 
+#ifdef PHANTOM_HMD
+        // The combined eye gaze space (XR_VARJO_foveated_rendering) starts between the eyes, like VIEW space, and
+        // looks along the gaze. Without emulated gaze yet (Phase 6), the gaze is straight ahead.
+        if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_VIEW ||
+            xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO) {
+#else
         if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_VIEW) {
+#endif
             // VIEW space if the headset pose.
             result = getHmdPose(time, pose, velocity);
         } else if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {

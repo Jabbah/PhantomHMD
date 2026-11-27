@@ -634,6 +634,20 @@ namespace virtualdesktop_openxr {
         // precompositor.cpp
         void upscaler(Swapchain** swapchains, const XrSwapchainSubImage** subImages, ovrLayerEyeFov& layer);
         void initializePrecompositorResources();
+#ifdef PHANTOM_HMD
+        // Quad views (emulator/quad_views.cpp).
+        bool isQuadViewConfiguration(XrViewConfigurationType type) const;
+        bool isSupportedViewConfiguration(XrViewConfigurationType type) const;
+        uint32_t getViewCount(XrViewConfigurationType type) const;
+        XrFovf getViewFov(XrViewConfigurationType type, uint32_t viewIndex, bool foveated) const;
+        float getViewPixelDensity(XrViewConfigurationType type, uint32_t viewIndex) const;
+        bool isFoveatedRenderingActive(const void* next) const;
+        XrResult compositeQuadViews(const XrCompositionLayerProjection& proj, ovrLayerEyeFov& layer);
+        void ensureQuadCompositeOutput(uint32_t eye, const ovrSizei& size, bool isSRGB);
+        ID3D11ShaderResourceView* getQuadViewSRV(Swapchain& xrSwapchain, uint32_t slice);
+        void initializeQuadCompositorResources();
+        void cleanupQuadCompositorResources();
+#endif
 
         // visibility_mask.cpp
         void convertSteamVRToOpenXRHiddenMesh(const ovrFovPort& fov, XrVector2f* vertices, uint32_t count) const;
@@ -789,6 +803,13 @@ namespace virtualdesktop_openxr {
 #ifdef PHANTOM_HMD
         // Mouse/keyboard head input (emulator/head_input.cpp), pushed to OVRNull every xrWaitFrame().
         phantomhmd::HeadInput m_headInput;
+
+        // Quad views (emulator/quad_views.cpp): whether the session began with a quad view configuration, and the
+        // per-eye composited images submitted to OVR in its place.
+        bool m_isQuadSession{false};
+        SwapchainSlice m_quadCompositeOutput[xr::StereoView::Count];
+        ComPtr<ID3D11PixelShader> m_quadComposePS;
+        ComPtr<ID3D11Buffer> m_quadComposeConstants;
 #endif
         ovrMirrorTexture m_ovrMirrorSwapChain{nullptr};
         ComPtr<ID3D11Texture2D> m_mirrorTexture;

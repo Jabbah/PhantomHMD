@@ -149,6 +149,9 @@ namespace virtualdesktop_openxr {
             }
 
             initializePrecompositorResources();
+#ifdef PHANTOM_HMD
+            initializeQuadCompositorResources();
+#endif
         } else {
             // We initialize a submission device since OVR needs one to create a swapchain before being able to wait
             // frames.
@@ -297,6 +300,10 @@ namespace virtualdesktop_openxr {
             ovr_DestroyTextureSwapChain(m_ovrSession, m_headlessSwapchain);
             m_headlessSwapchain = nullptr;
         }
+#ifdef PHANTOM_HMD
+        cleanupQuadCompositorResources();
+        m_isQuadSession = false;
+#endif
 
         // We do not destroy actionsets and actions, since they are tied to the instance.
 
@@ -338,7 +345,11 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_HANDLE_INVALID;
         }
 
+#ifdef PHANTOM_HMD
+        if (!m_isHeadless && !isSupportedViewConfiguration(beginInfo->primaryViewConfigurationType)) {
+#else
         if (!m_isHeadless && beginInfo->primaryViewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (beginInfo->primaryViewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 && beginInfo->primaryViewConfigurationType ==
                                         XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {
@@ -354,6 +365,11 @@ namespace virtualdesktop_openxr {
         if (m_sessionState != XR_SESSION_STATE_READY) {
             return XR_ERROR_SESSION_NOT_READY;
         }
+
+#ifdef PHANTOM_HMD
+        m_isQuadSession = !m_isHeadless && isQuadViewConfiguration(beginInfo->primaryViewConfigurationType);
+        Log("Session begins with %s views\n", m_isQuadSession ? "quad" : "stereo");
+#endif
 
         m_useAsyncSubmission = !m_isHeadless && !m_useApplicationDeviceForSubmission &&
                                !getSetting("quirk_disable_async_submission").value_or(false);

@@ -663,6 +663,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClCompile Include="mirror_window.cpp" />
     <ClCompile Include="emulator\viewer_window.cpp" />
     <ClCompile Include="emulator\head_input.cpp" />
+    <ClCompile Include="emulator\quad_views.cpp" />
     <ClCompile Include="precompositor.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="space.cpp" />
@@ -697,6 +698,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     </FxCompile>
     <FxCompile Include="UpscalingCS.hlsl">
       <ShaderType>Compute</ShaderType>
+    </FxCompile>
+    <FxCompile Include="emulator\QuadComposePS.hlsl">
+      <ShaderType>Pixel</ShaderType>
     </FxCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

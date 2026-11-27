@@ -2418,6 +2418,12 @@ namespace RUNTIME_NAMESPACE {
 		else if (extensionName == "XR_EXT_palm_pose") {
 			has_XR_EXT_palm_pose = true;
 		}
+		else if (extensionName == "XR_VARJO_quad_views") {
+			has_XR_VARJO_quad_views = true;
+		}
+		else if (extensionName == "XR_VARJO_foveated_rendering") {
+			has_XR_VARJO_foveated_rendering = true;
+		}
 
 	}
 

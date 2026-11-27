@@ -62,6 +62,7 @@ namespace phantomhmd {
         constexpr DWORD k_scanE = 0x12;
         constexpr DWORD k_scanQ = 0x10;
         constexpr DWORD k_scanR = 0x13;
+        constexpr DWORD k_scanO = 0x18;
 
         float GetSetting(const char* name, float defaultValue) {
             const auto value = utils::RegGetDword(HKEY_CURRENT_USER, StandaloneRegPrefix, name);
@@ -164,7 +165,7 @@ namespace phantomhmd {
             }
         }
         m_lookByButton = m_lookByKey = m_looking = m_restoreCursorPending = false;
-        for (uint32_t i = 0; i <= MoveKeyCount; i++) {
+        for (uint32_t i = 0; i < LetterKeyCount; i++) {
             m_letterOurs[i] = m_letterGames[i] = false;
         }
         for (auto& swallowed : m_buttonDownSwallowed) {
@@ -325,7 +326,10 @@ namespace phantomhmd {
             letterKey = Down;
             break;
         case k_scanR:
-            letterKey = MoveKeyCount;
+            letterKey = RecentreKey;
+            break;
+        case k_scanO:
+            letterKey = OutlineKey;
             break;
         }
         if (letterKey >= 0) {
@@ -337,10 +341,16 @@ namespace phantomhmd {
                 }
                 const bool firstPress = !m_letterOurs[letterKey];
                 m_letterOurs[letterKey] = true;
-                if (letterKey == MoveKeyCount) {
+                if (letterKey == RecentreKey) {
                     if (firstPress) {
                         std::unique_lock lock(m_poseMutex);
                         RecentreLocked();
+                    }
+                    return true;
+                }
+                if (letterKey == OutlineKey) {
+                    if (firstPress) {
+                        m_insetOutline = !m_insetOutline.load();
                     }
                     return true;
                 }
@@ -353,7 +363,7 @@ namespace phantomhmd {
                     return false;
                 }
                 m_letterOurs[letterKey] = false;
-                if (letterKey == MoveKeyCount) {
+                if (letterKey >= MoveKeyCount) {
                     return true;
                 }
             }

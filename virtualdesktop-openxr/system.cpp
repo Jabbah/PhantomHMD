@@ -101,6 +101,9 @@ namespace virtualdesktop_openxr {
         XrSystemPropertiesBodyTrackingFullBodyMETA* fullBodyTrackingProperties = nullptr;
         XrSystemPropertiesBodyTrackingFidelityMETA* bodyTrackingFidelityProperties = nullptr;
         XrSystemHeadsetIdPropertiesMETA* headsetIdProperties = nullptr;
+#ifdef PHANTOM_HMD
+        XrSystemFoveatedRenderingPropertiesVARJO* foveatedRenderingProperties = nullptr;
+#endif
 
         XrBaseOutStructure* entry = reinterpret_cast<XrBaseOutStructure*>(properties->next);
         while (entry) {
@@ -132,10 +135,25 @@ namespace virtualdesktop_openxr {
             case XR_TYPE_SYSTEM_HEADSET_ID_PROPERTIES_META:
                 headsetIdProperties = reinterpret_cast<XrSystemHeadsetIdPropertiesMETA*>(entry);
                 break;
+#ifdef PHANTOM_HMD
+            case XR_TYPE_SYSTEM_FOVEATED_RENDERING_PROPERTIES_VARJO:
+                foveatedRenderingProperties = reinterpret_cast<XrSystemFoveatedRenderingPropertiesVARJO*>(entry);
+                break;
+#endif
             }
 
             entry = reinterpret_cast<XrBaseOutStructure*>(entry->next);
         }
+
+#ifdef PHANTOM_HMD
+        if (has_XR_VARJO_foveated_rendering && foveatedRenderingProperties) {
+            foveatedRenderingProperties->supportsFoveatedRendering = XR_TRUE;
+            TraceLoggingWrite(g_traceProvider,
+                              "xrGetSystemProperties",
+                              TLArg(!!foveatedRenderingProperties->supportsFoveatedRendering,
+                                    "SupportsFoveatedRendering"));
+        }
+#endif
 
         properties->vendorId = m_cachedHmdInfo.VendorId;
 
@@ -271,7 +289,11 @@ namespace virtualdesktop_openxr {
 
         CHECK_MSG(ensureOVRSession(), "Failed to re-create OVR session\n");
 
+#ifdef PHANTOM_HMD
+        if (!isSupportedViewConfiguration(viewConfigurationType)) {
+#else
         if (viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 &&
                  viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {

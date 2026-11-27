@@ -38,6 +38,15 @@ namespace virtualdesktop_openxr {
                                                           uint32_t* viewConfigurationTypeCountOutput,
                                                           XrViewConfigurationType* viewConfigurationTypes) {
         std::vector<XrViewConfigurationType> types;
+#ifdef PHANTOM_HMD
+        // Quad views first: apps that support them take the first configuration they support. OpenXR 1.1's
+        // PRIMARY_STEREO_WITH_FOVEATED_INSET is the same value as PRIMARY_QUAD_VARJO.
+        static_assert(XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET ==
+                      XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO);
+        if (has_XR_VARJO_quad_views || m_apiMinor >= 1) {
+            types.push_back(XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO);
+        }
+#endif
         types.push_back(XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO);
 
         TraceLoggingWrite(g_traceProvider,
@@ -102,7 +111,11 @@ namespace virtualdesktop_openxr {
 
         CHECK_MSG(ensureOVRSession(), "Failed to re-create OVR session\n");
 
+#ifdef PHANTOM_HMD
+        if (!isSupportedViewConfiguration(viewConfigurationType)) {
+#else
         if (viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 &&
                  viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {
@@ -146,7 +159,11 @@ namespace virtualdesktop_openxr {
 
         CHECK_MSG(ensureOVRSession(), "Failed to re-create OVR session\n");
 
+#ifdef PHANTOM_HMD
+        if (!isSupportedViewConfiguration(viewConfigurationType)) {
+#else
         if (viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+#endif
             if (viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_MONO ||
                 (m_apiMinor >= 1 &&
                  viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)) {
@@ -155,11 +172,16 @@ namespace virtualdesktop_openxr {
             return XR_ERROR_VALIDATION_FAILURE;
         }
 
-        if (viewCapacityInput && viewCapacityInput < xr::StereoView::Count) {
+#ifdef PHANTOM_HMD
+        const uint32_t viewCount = getViewCount(viewConfigurationType);
+#else
+        const uint32_t viewCount = xr::StereoView::Count;
+#endif
+        if (viewCapacityInput && viewCapacityInput < viewCount) {
             return XR_ERROR_SIZE_INSUFFICIENT;
         }
 
-        *viewCountOutput = xr::StereoView::Count;
+        *viewCountOutput = viewCount;
         TraceLoggingWrite(
             g_traceProvider, "xrEnumerateViewConfigurationViews", TLArg(*viewCountOutput, "ViewCountOutput"));
 
@@ -182,13 +204,23 @@ namespace virtualdesktop_openxr {
                 views[i].recommendedSwapchainSampleCount = 1;
 
                 // Recommend the resolution with distortion accounted for.
+#ifdef PHANTOM_HMD
+                // Quad views: the inner views have a smaller FOV (smaller still with foveated rendering), and each
+                // view has its own pixel density.
+                const XrFovf viewFov =
+                    getViewFov(viewConfigurationType, i, isFoveatedRenderingActive(views[i].next));
+                const float viewPixelDensity = getViewPixelDensity(viewConfigurationType, i);
+#else
+                const XrFovf viewFov = m_cachedEyeFov[i];
+                const float viewPixelDensity = 1.f;
+#endif
                 ovrFovPort fov;
-                fov.UpTan = tan(m_cachedEyeFov[i].angleUp);
-                fov.DownTan = tan(-m_cachedEyeFov[i].angleDown);
-                fov.LeftTan = tan(-m_cachedEyeFov[i].angleLeft);
-                fov.RightTan = tan(m_cachedEyeFov[i].angleRight);
+                fov.UpTan = tan(viewFov.angleUp);
+                fov.DownTan = tan(-viewFov.angleDown);
+                fov.LeftTan = tan(-viewFov.angleLeft);
+                fov.RightTan = tan(viewFov.angleRight);
 
-                const float pixelDensity = m_supersamplingFactor * m_upscalingMultiplier;
+                const float pixelDensity = m_supersamplingFactor * m_upscalingMultiplier * viewPixelDensity;
                 const ovrSizei viewportSize = ovr_GetFovTextureSize(
                     m_ovrSession, (i % xr::StereoView::Count) == 0 ? ovrEye_Left : ovrEye_Right, fov, pixelDensity);
                 views[i].recommendedImageRectWidth =
@@ -215,6 +247,16 @@ namespace virtualdesktop_openxr {
                     1 / m_upscalingMultiplier);
                 m_loggedResolution = true;
             }
+#ifdef PHANTOM_HMD
+            if (viewCount > xr::StereoView::Count) {
+                Log("Recommended quad views resolution%s: outer %ux%u, inner %ux%u\n",
+                    isFoveatedRenderingActive(views[xr::StereoView::Count].next) ? " (foveated)" : "",
+                    views[xr::StereoView::Left].recommendedImageRectWidth,
+                    views[xr::StereoView::Left].recommendedImageRectHeight,
+                    views[xr::StereoView::Count].recommendedImageRectWidth,
+                    views[xr::StereoView::Count].recommendedImageRectHeight);
+            }
+#endif
         }
 
         return XR_SUCCESS;

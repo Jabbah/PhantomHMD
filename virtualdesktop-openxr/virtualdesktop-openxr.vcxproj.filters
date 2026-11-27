@@ -166,6 +166,9 @@
     <ClCompile Include="emulator\head_input.cpp">
       <Filter>Emulator</Filter>
     </ClCompile>
+    <ClCompile Include="emulator\quad_views.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
     <ClCompile Include="eye_tracking.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -230,6 +233,9 @@
     </FxCompile>
     <FxCompile Include="UpscalingCS.hlsl">
       <Filter>Shaders</Filter>
+    </FxCompile>
+    <FxCompile Include="emulator\QuadComposePS.hlsl">
+      <Filter>Emulator</Filter>
     </FxCompile>
   </ItemGroup>
 </Project>

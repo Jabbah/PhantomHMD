@@ -63,8 +63,15 @@ namespace phantomhmd {
         // The head pose relative to the tracking origin, with key movement integrated up to now.
         ovrPosef GetPose();
 
+        // Whether the quad-views inset outline is shown (toggled with O while looking).
+        bool IsInsetOutlineEnabled() const {
+            return m_insetOutline.load();
+        }
+
       private:
         enum MoveKey { Forward, Backward, Left, Right, Up, Down, MoveKeyCount };
+        // Letter keys that act only while looking: the move keys, then these commands.
+        enum CommandKey { RecentreKey = MoveKeyCount, OutlineKey, LetterKeyCount };
 
         void ThreadMain();
         bool OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event);
@@ -93,10 +100,12 @@ namespace phantomhmd {
         bool m_restoreCursorPending{false};
         // Mouse buttons whose "down" was swallowed, so their "up" must be swallowed too.
         bool m_buttonDownSwallowed[5]{};
-        // Letter keys (W/S/A/D/E/Q, then R): pressed while looking and owned by us until released, or pressed while not
-        // looking and owned by the game until released. Index MoveKeyCount is R (recentre).
-        bool m_letterOurs[MoveKeyCount + 1]{};
-        bool m_letterGames[MoveKeyCount + 1]{};
+        // Letter keys (W/S/A/D/E/Q, then R and O): pressed while looking and owned by us until released, or pressed
+        // while not looking and owned by the game until released.
+        bool m_letterOurs[LetterKeyCount]{};
+        bool m_letterGames[LetterKeyCount]{};
+
+        std::atomic<bool> m_insetOutline{true};
 
         // Head state (shared with the frame thread).
         std::mutex m_poseMutex;

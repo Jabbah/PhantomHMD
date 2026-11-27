@@ -618,7 +618,13 @@ namespace virtualdesktop_openxr {
                           TLArg(proj.layerFlags, "Flags"),
                           TLXArg(proj.space, "Space"));
 
+#ifdef PHANTOM_HMD
+        // Quad views: the app submits 4 views. The outer views 0/1 go through the stereo path below, then
+        // compositeQuadViews() draws the inner views 2/3 over them.
+        if (proj.viewCount != (m_isQuadSession ? 4u : (uint32_t)xr::StereoView::Count)) {
+#else
         if (proj.viewCount != xr::StereoView::Count) {
+#endif
             return XR_ERROR_VALIDATION_FAILURE;
         }
 
@@ -675,13 +681,21 @@ namespace virtualdesktop_openxr {
             // We only upscale the bottom projection layer and only the focus view (when applicable).
             const bool canUpscale = std::abs(m_upscalingMultiplier - 1.f) > FLT_EPSILON;
             const bool canSharpen = m_sharpenFactor > 0.f;
+#ifdef PHANTOM_HMD
+            // Quad views are composited into our own image instead (no upscaling or sharpening).
+            const bool needUpscaling =
+                !m_isQuadSession && m_precompositor.isFirstProjectionLayer && (canUpscale || canSharpen);
+            const bool skipCommit = needUpscaling || m_isQuadSession;
+#else
             const bool needUpscaling = m_precompositor.isFirstProjectionLayer && (canUpscale || canSharpen);
+            const bool skipCommit = needUpscaling;
+#endif
 
             // Fill out color buffer information.
             resolveSwapchainImage(xrSwapchain,
                                   proj.views[viewIndex].subImage.imageArrayIndex,
                                   m_precompositor.resolvedSwapchainImages,
-                                  needUpscaling /* Skip committing if we will not use the swapchain directly */);
+                                  skipCommit /* Skip committing if we will not use the swapchain directly */);
             layer.EyeFov.ColorTexture[viewIndex] =
                 xrSwapchain.resolvedSlices[proj.views[viewIndex].subImage.imageArrayIndex].ovrSwapchain;
 
@@ -787,6 +801,18 @@ namespace virtualdesktop_openxr {
                 }
             }
         }
+
+#ifdef PHANTOM_HMD
+        if (m_isQuadSession) {
+            const XrResult result = compositeQuadViews(proj, layer.EyeFov);
+            if (XR_FAILED(result)) {
+                return result;
+            }
+            // Depth is not submitted: the inner views' depth is ignored, and the outer views' depth would not match
+            // the composited image's viewport.
+            layer.Header.Type = ovrLayerType_EyeFov;
+        }
+#endif
 
         // Restore the original IPD, otherwise the compositor will reproject the altered IPD
         // into the real IPD.

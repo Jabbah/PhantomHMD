@@ -128,11 +128,13 @@ ovr_GetFovTextureSize(ovrSession session, ovrEyeType eye, ovrFovPort fov, float 
     const ovrSizei recommendedResolution = interop->GetRecommendedResolution();
     const ovrFovPort fullFov = interop->GetEyeFov(eye);
     ovrSizei size{};
-    size.w = int(recommendedResolution.w * (fullFov.RightTan + fullFov.LeftTan) / (fov.RightTan + fov.LeftTan) *
+    // PhantomHMD: the size scales with the requested FOV (it was inverted, which only mattered for FOVs other than
+    // the full one, e.g. quad views' inner views).
+    size.w = int(recommendedResolution.w * (fov.RightTan + fov.LeftTan) / (fullFov.RightTan + fullFov.LeftTan) *
                  pixelsPerDisplayPixel);
     size.w = ((size.w + 1) / 2) * 2;
 
-    size.h = int(recommendedResolution.h * (fullFov.DownTan + fullFov.UpTan) / (fov.DownTan + fov.UpTan) *
+    size.h = int(recommendedResolution.h * (fov.DownTan + fov.UpTan) / (fullFov.DownTan + fullFov.UpTan) *
                  pixelsPerDisplayPixel);
     size.h = ((size.h + 1) / 2) * 2;
     return size;
