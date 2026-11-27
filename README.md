@@ -12,7 +12,8 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 |---|---|
 | Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset | Works (inherited from VDXR's OVRNull) |
 | Independent of Virtual Desktop (always uses the emulated headset) | Works |
-| Viewer window, mouse/keyboard head control | Planned |
+| Viewer window (beside the game, never takes focus), with quad and cylinder UI layers | Works |
+| Mouse/keyboard head control while the game keeps focus | Works |
 | Varjo quad views, emulated foveated gaze | Planned |
 | Inspection overlays, capture, performance HUD | Planned |
 
@@ -27,6 +28,10 @@ set XR_RUNTIME_JSON=<path>\bin\x64\Release\phantomhmd-openxr.json
 For Steam games, which can relaunch themselves through Steam and lose the variable, use a small wrapper `.cmd` that sets the variable and then runs `start "" /wait %*`. Put it in the game's launch options as `"<path>\xr-launch.cmd" %command%`.
 
 The log is written to `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
+
+## Test app
+
+[`tools/quadtest`](tools/quadtest/README.md) is a small D3D12 app that renders Varjo quad views (or stereo, when the runtime has no quad views) with a grid, per-view colours and labels, so a runtime's handling of the inner views can be checked by eye.
 
 ## Building
 
