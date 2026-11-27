@@ -22,6 +22,9 @@
 
 #include "pch.h"
 
+// PhantomHMD replaces this window with emulator/viewer_window.cpp.
+#ifndef PHANTOM_HMD
+
 #include "log.h"
 #include "runtime.h"
 #include "utils.h"
@@ -199,3 +202,5 @@ namespace virtualdesktop_openxr {
     }
 
 } // namespace virtualdesktop_openxr
+
+#endif // !PHANTOM_HMD

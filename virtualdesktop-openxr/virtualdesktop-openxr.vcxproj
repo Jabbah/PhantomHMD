@@ -660,6 +660,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     </ClCompile>
     <ClCompile Include="perf_counter.cpp" />
     <ClCompile Include="mirror_window.cpp" />
+    <ClCompile Include="emulator\viewer_window.cpp" />
     <ClCompile Include="precompositor.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="space.cpp" />

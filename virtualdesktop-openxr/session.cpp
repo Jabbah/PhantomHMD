@@ -520,7 +520,12 @@ namespace virtualdesktop_openxr {
             }
         }
 
+#ifdef PHANTOM_HMD
+        // The viewer window is the whole point of PhantomHMD; mirror_window=0 still turns it off.
+        m_useMirrorWindow = getSetting("mirror_window").value_or(true);
+#else
         m_useMirrorWindow = getSetting("mirror_window").value_or(false);
+#endif
 
         m_useRunningStart = !getSetting("quirk_disable_running_start").value_or(false);
         m_useDeferredFrameWait = getSetting("defer_frame_wait").value_or(false);
