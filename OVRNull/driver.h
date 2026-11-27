@@ -56,6 +56,7 @@ namespace ovrnull::driver {
         virtual bool IsAswActive() const = 0;
 
         virtual ovrPoseStatef GetHmdPose(double absTime) const = 0;
+        virtual void SetHmdPose(const ovrPosef& pose) = 0;
 
         virtual bool HasController(ovrHandType side) const = 0;
         virtual ovrPoseStatef GetControllerPose(ovrHandType side, double absTime) const = 0;

@@ -30,6 +30,7 @@
 #include "BodyState.h"
 #include <hand_simulation.h>
 #include "trackers.h"
+#include "emulator/head_input.h"
 
 #include <RuntimeConfiguration.h>
 
@@ -785,6 +786,10 @@ namespace virtualdesktop_openxr {
         bool m_mirrorWindowReady{false};
         std::thread m_mirrorWindowThread;
         ComPtr<IDXGISwapChain1> m_mirrorWindowSwapchain;
+#ifdef PHANTOM_HMD
+        // Mouse/keyboard head input (emulator/head_input.cpp), pushed to OVRNull every xrWaitFrame().
+        phantomhmd::HeadInput m_headInput;
+#endif
         ovrMirrorTexture m_ovrMirrorSwapChain{nullptr};
         ComPtr<ID3D11Texture2D> m_mirrorTexture;
 

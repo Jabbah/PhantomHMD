@@ -635,7 +635,7 @@ namespace {
                 m_submissionContext->PSSetShaderResources(0, 1, nullSRV);
             }
 
-            ProcessActionKeys();
+            UpdateControllerPoses();
 
             // "Maintain" the pose time.
             {
@@ -654,44 +654,17 @@ namespace {
             return true;
         }
 
-        void ProcessActionKeys() {
-#define ACTION_KEY(label, key, action)                                                                                 \
-    static bool wasCtrl##label##Pressed = false;                                                                       \
-    const bool isCtrl##label##Pressed = GetAsyncKeyState(key) < 0;                                                     \
-    if (!wasCtrl##label##Pressed && isCtrl##label##Pressed) {                                                          \
-        action();                                                                                                      \
-    }                                                                                                                  \
-    wasCtrl##label##Pressed = isCtrl##label##Pressed;
-
-            OVR::Posef transform = OVR::Posef::Identity();
-            ACTION_KEY(Reset, 'R', [&] {
-                std::unique_lock lock(m_hmdPoseMutex);
-                m_hmdPose.ThePose = OVR::Posef::Identity();
-            });
-            ACTION_KEY(Forward, 'W', [&] { transform.Translation.z = -0.1f; });
-            ACTION_KEY(Left, 'A', [&] { transform.Translation.x = -0.1f; });
-            ACTION_KEY(Backward, 'S', [&] { transform.Translation.z = 0.1f; });
-            ACTION_KEY(Right, 'D', [&] { transform.Translation.x = 0.1f; });
-            ACTION_KEY(TurnLeft, 'Q', [&] { transform.Rotation = OVR::Quatf::FastFromRotationVector({0, 0.1f, 0}); });
-            ACTION_KEY(TurnRight, 'E', [&] { transform.Rotation = OVR::Quatf::FastFromRotationVector({0, -0.1f, 0}); });
-            std::unique_lock lock(m_hmdPoseMutex);
-            m_hmdPose.ThePose = OVR::Posef(m_hmdPose.ThePose) * transform;
-
-            std::unique_lock lock2(m_controllerMutex);
-            m_controllerButtons.IndexTriggerRaw[0] = GetAsyncKeyState('U') < 0 ? 1.f : 0.f;
-            if (GetAsyncKeyState('I') < 0) {
-                m_controllerButtons.Buttons |= ovrButton_Enter;
-            } else {
-                m_controllerButtons.Buttons &= ~ovrButton_Enter;
+        // PhantomHMD: the head pose comes from the runtime (ovr_SetFloatArray "PhantomHMD.HeadPose"). Upstream's
+        // global WASD/QE/R head keys and U/I/O/P controller keys were removed: they fired while the game had focus.
+        void UpdateControllerPoses() {
+            OVR::Posef head;
+            {
+                std::shared_lock lock(m_hmdPoseMutex);
+                head = m_hmdPose.ThePose;
             }
-            m_controllerButtons.IndexTriggerRaw[1] = GetAsyncKeyState('O') < 0 ? 1.f : 0.f;
-            if (GetAsyncKeyState('P') < 0) {
-                m_controllerButtons.Buttons |= ovrButton_A;
-            } else {
-                m_controllerButtons.Buttons &= ~ovrButton_A;
-            }
-            m_controllerPose[0].ThePose = OVR::Posef(m_hmdPose.ThePose) * k_HeadToLeftController;
-            m_controllerPose[1].ThePose = OVR::Posef(m_hmdPose.ThePose) * k_HeadToRightController;
+            std::unique_lock lock(m_controllerMutex);
+            m_controllerPose[0].ThePose = head * k_HeadToLeftController;
+            m_controllerPose[1].ThePose = head * k_HeadToRightController;
         }
 
         ovrPoseStatef PropagatePose(const ovrPoseStatef& pose, double time) const {
@@ -774,6 +747,11 @@ namespace {
                 latched = m_hmdPose;
             }
             return PropagatePose(latched, absTime);
+        }
+
+        void SetHmdPose(const ovrPosef& pose) override {
+            std::unique_lock lock(m_hmdPoseMutex);
+            m_hmdPose.ThePose = pose;
         }
 
         bool HasController(ovrHandType side) const override {

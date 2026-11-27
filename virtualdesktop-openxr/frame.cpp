@@ -84,6 +84,21 @@ namespace virtualdesktop_openxr {
         }
         updateSessionState();
 
+#ifdef PHANTOM_HMD
+        // Feed the emulated head pose to OVRNull before the app locates views for this frame.
+        if (m_headInput.IsRunning()) {
+            const ovrPosef headPose = m_headInput.GetPose();
+            const float values[7] = {headPose.Orientation.x,
+                                     headPose.Orientation.y,
+                                     headPose.Orientation.z,
+                                     headPose.Orientation.w,
+                                     headPose.Position.x,
+                                     headPose.Position.y,
+                                     headPose.Position.z};
+            ovr_SetFloatArray(m_ovrSession, "PhantomHMD.HeadPose", values, 7);
+        }
+#endif
+
         // Check for changes in display refresh rate.
         const ovrHmdDesc hmdInfo = ovr_GetHmdDesc(m_ovrSession);
         TraceLoggingWrite(g_traceProvider, "OVR_HmdDesc", TLArg(hmdInfo.DisplayRefreshRate, "DisplayRefreshRate"));

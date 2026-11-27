@@ -160,6 +160,12 @@ namespace virtualdesktop_openxr {
 
         m_sessionCreated = true;
 
+#ifdef PHANTOM_HMD
+        if (!m_isHeadless) {
+            m_headInput.Start();
+        }
+#endif
+
         // FIXME: Reset the session and frame state here.
         m_frameWaited = m_frameBegun = m_frameCompleted = 0;
 
@@ -234,6 +240,10 @@ namespace virtualdesktop_openxr {
             m_bodyStateWatcherThread.join();
             m_bodyStateWatcherThread = {};
         }
+
+#ifdef PHANTOM_HMD
+        m_headInput.Stop();
+#endif
 
         // Shutdown the mirror window.
         if (m_mirrorWindowThread.joinable()) {

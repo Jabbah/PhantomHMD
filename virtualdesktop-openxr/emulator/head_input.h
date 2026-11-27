@@ -1,0 +1,108 @@
+// MIT License
+//
+// Copyright(c) 2026 PhantomHMD contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#pragma once
+
+// PhantomHMD head input: mouse and keyboard steer the emulated head while the game keeps focus.
+//
+// - Input comes from low-level hooks (WH_MOUSE_LL, WH_KEYBOARD_LL) on a dedicated thread. Raw Input is not used: we
+//   run inside the game's process, and Raw Input registration is per process, so registering it would take the
+//   game's own keyboard/mouse registration away from it.
+// - Holding a look key (mouse side button "back", or Right Ctrl) turns mouse movement into yaw/pitch. While looking,
+//   mouse movement, wheel and clicks are swallowed, so the game does not see them. The hook only stops mouse
+//   messages; Raw Input still reports swallowed mouse events, so GetRawInputData()/GetRawInputBuffer() are detoured
+//   (Detours, in-process) to blank the mouse data the game reads back while looking. Mouse Back is always blanked.
+//   GameInput is not covered.
+// - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
+//   the look keys are always swallowed while the hooks are installed, so they never reach the game.
+// - Settings (DWORD values under HKCU\SOFTWARE\PhantomHMD, read when the session is created):
+//     look_sensitivity  millidegrees per pixel of cursor movement (default 150)
+//     look_invert_y     1 to invert pitch (default 0)
+//     move_speed        millimetres per second (default 500)
+
+#ifdef PHANTOM_HMD
+
+namespace phantomhmd {
+
+    class HeadInput {
+      public:
+        HeadInput() = default;
+        ~HeadInput();
+
+        HeadInput(const HeadInput&) = delete;
+        HeadInput& operator=(const HeadInput&) = delete;
+
+        void Start();
+        void Stop();
+        bool IsRunning() const {
+            return m_thread.joinable();
+        }
+
+        // The head pose relative to the tracking origin, with key movement integrated up to now.
+        ovrPosef GetPose();
+
+      private:
+        enum MoveKey { Forward, Backward, Left, Right, Up, Down, MoveKeyCount };
+
+        void ThreadMain();
+        bool OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event);
+        bool OnMouse(WPARAM message, const MSLLHOOKSTRUCT& event);
+        void SetLooking(bool looking);
+        void IntegrateMovementLocked(LONGLONG now);
+        void RecentreLocked();
+
+        static LRESULT CALLBACK KeyboardProc(int code, WPARAM wParam, LPARAM lParam);
+        static LRESULT CALLBACK MouseProc(int code, WPARAM wParam, LPARAM lParam);
+
+        std::thread m_thread;
+        std::atomic<DWORD> m_threadId{0};
+
+        // Settings.
+        float m_radiansPerPixel{0};
+        bool m_invertY{false};
+        float m_metersPerSecond{0};
+
+        // Look state (hook thread only).
+        bool m_lookByButton{false};
+        bool m_lookByKey{false};
+        bool m_looking{false};
+        POINT m_anchor{};
+        POINT m_restoreCursor{};
+        bool m_restoreCursorPending{false};
+        // Mouse buttons whose "down" was swallowed, so their "up" must be swallowed too.
+        bool m_buttonDownSwallowed[5]{};
+
+        // Head state (shared with the frame thread).
+        std::mutex m_poseMutex;
+        float m_yaw{0};
+        float m_pitch{0};
+        OVR::Vector3f m_position{0, 0, 0};
+        bool m_moveKeyDown[MoveKeyCount]{};
+        LONGLONG m_lastIntegration{0};
+        double m_qpcFrequency{1};
+
+        static std::atomic<HeadInput*> s_instance;
+    };
+
+} // namespace phantomhmd
+
+#endif

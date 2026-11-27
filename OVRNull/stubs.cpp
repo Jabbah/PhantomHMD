@@ -231,12 +231,6 @@ ovr_GetFloatArray(ovrSession session, const char* propertyName, float values[], 
     return 0;
 }
 
-OVR_PUBLIC_FUNCTION(ovrBool)
-ovr_SetFloatArray(ovrSession session, const char* propertyName, const float values[], unsigned int valuesSize) {
-    TraceLoggingWrite(g_traceProvider, "OVR_SetFloatArray_Unsupported", TLArg(propertyName, "Property"));
-    return ovrFalse;
-}
-
 OVR_PUBLIC_FUNCTION(const char*)
 ovr_GetString(ovrSession session, const char* propertyName, const char* defaultVal) {
     TraceLoggingWrite(g_traceProvider, "OVR_GetString_Unsupported", TLArg(propertyName, "Property"));

@@ -474,6 +474,25 @@ OVR_PUBLIC_FUNCTION(ovrBool) ovr_SetBool(ovrSession session, const char* propert
     return ovrFalse;
 }
 
+// PhantomHMD: the runtime drives the head pose through this property.
+OVR_PUBLIC_FUNCTION(ovrBool)
+ovr_SetFloatArray(ovrSession session, const char* propertyName, const float values[], unsigned int valuesSize) {
+    DECLARE_INTEROP(interop);
+
+    const std::string_view prop = propertyName;
+    if (prop == "PhantomHMD.HeadPose" && valuesSize == 7) {
+        // Orientation (x, y, z, w), then position (x, y, z).
+        ovrPosef pose{};
+        pose.Orientation = {values[0], values[1], values[2], values[3]};
+        pose.Position = {values[4], values[5], values[6]};
+        interop->SetHmdPose(pose);
+        return ovrTrue;
+    }
+
+    TraceLoggingWrite(g_traceProvider, "OVR_SetFloatArray_Unsupported", TLArg(propertyName, "Property"));
+    return ovrFalse;
+}
+
 OVR_PUBLIC_FUNCTION(float) ovr_GetFloat(ovrSession session, const char* propertyName, float defaultVal) {
     DECLARE_INTEROP(interop);
 
