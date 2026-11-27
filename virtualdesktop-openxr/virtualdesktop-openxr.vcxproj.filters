@@ -38,6 +38,9 @@
     <ClInclude Include="emulator\head_input.h">
       <Filter>Emulator</Filter>
     </ClInclude>
+    <ClInclude Include="emulator\emulated_gaze.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
     <ClInclude Include="runtime.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -164,6 +167,9 @@
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\head_input.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\emulated_gaze.cpp">
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\quad_views.cpp">

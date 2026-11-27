@@ -490,6 +490,10 @@ namespace virtualdesktop_openxr {
             None = 0,
             Mmf,
             Simulated,
+#ifdef PHANTOM_HMD
+            // The cursor-driven eye tracker (emulator/emulated_gaze.cpp).
+            Emulated,
+#endif
         };
 
         // instance.cpp
@@ -639,7 +643,13 @@ namespace virtualdesktop_openxr {
         bool isQuadViewConfiguration(XrViewConfigurationType type) const;
         bool isSupportedViewConfiguration(XrViewConfigurationType type) const;
         uint32_t getViewCount(XrViewConfigurationType type) const;
-        XrFovf getViewFov(XrViewConfigurationType type, uint32_t viewIndex, bool foveated) const;
+        // gazeAngles: where to centre a foveated inner view (nullptr: centred, eg: no valid gaze).
+        XrFovf getViewFov(XrViewConfigurationType type,
+                          uint32_t viewIndex,
+                          bool foveated,
+                          const XrVector2f* gazeAngles = nullptr) const;
+        // The emulated gaze as view-space angles, for the foveated inner views. False when there is no valid gaze.
+        bool getFoveatedGaze(XrVector2f& gazeAngles) const;
         float getViewPixelDensity(XrViewConfigurationType type, uint32_t viewIndex) const;
         bool isFoveatedRenderingActive(const void* next) const;
         XrResult compositeQuadViews(const XrCompositionLayerProjection& proj, ovrLayerEyeFov& layer);
@@ -805,6 +815,9 @@ namespace virtualdesktop_openxr {
 #ifdef PHANTOM_HMD
         // Mouse/keyboard head input (emulator/head_input.cpp), pushed to OVRNull every xrWaitFrame().
         phantomhmd::HeadInput m_headInput;
+
+        // Cursor-driven eye tracker (emulator/emulated_gaze.cpp), when m_eyeTrackingType is EyeTracking::Emulated.
+        phantomhmd::EmulatedGaze m_emulatedGaze;
 
         // Quad views (emulator/quad_views.cpp): whether the session began with a quad view configuration, and the
         // per-eye composited images submitted to OVR in its place.

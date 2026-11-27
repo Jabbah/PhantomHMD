@@ -567,6 +567,17 @@ namespace virtualdesktop_openxr {
             } else {
                 m_eyeTrackingType = EyeTracking::Simulated;
             }
+#ifdef PHANTOM_HMD
+            // The cursor-driven eye tracker, unless the emulated headset has none (setting gaze_enabled).
+            if (m_eyeTrackingType == EyeTracking::None && phantomhmd::EmulatedGaze::IsEnabledBySettings()) {
+                m_eyeTrackingType = EyeTracking::Emulated;
+            }
+            Log("Eye tracking: %s\n",
+                m_eyeTrackingType == EyeTracking::Emulated    ? "emulated (cursor)"
+                : m_eyeTrackingType == EyeTracking::Simulated ? "simulated (VDXR)"
+                : m_eyeTrackingType == EyeTracking::None      ? "none"
+                                                              : "Virtual Desktop");
+#endif
 
             if (m_bodyState) {
                 m_supportsHandTracking = ovr_GetBool(m_ovrSession, "SupportsHandTracking", false);

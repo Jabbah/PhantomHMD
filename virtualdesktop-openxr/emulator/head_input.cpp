@@ -63,6 +63,12 @@ namespace phantomhmd {
         constexpr DWORD k_scanQ = 0x10;
         constexpr DWORD k_scanR = 0x13;
         constexpr DWORD k_scanO = 0x18;
+        constexpr DWORD k_scanG = 0x22;
+        constexpr DWORD k_scanL = 0x26;
+        constexpr DWORD k_scanC = 0x2E;
+        constexpr DWORD k_scanT = 0x14;
+        constexpr DWORD k_scanN = 0x31;
+        constexpr DWORD k_scanB = 0x30;
 
         float GetSetting(const char* name, float defaultValue) {
             const auto value = utils::RegGetDword(HKEY_CURRENT_USER, StandaloneRegPrefix, name);
@@ -165,6 +171,7 @@ namespace phantomhmd {
             }
         }
         m_lookByButton = m_lookByKey = m_looking = m_restoreCursorPending = false;
+        m_lookingPublic = false;
         for (uint32_t i = 0; i < LetterKeyCount; i++) {
             m_letterOurs[i] = m_letterGames[i] = false;
         }
@@ -187,7 +194,8 @@ namespace phantomhmd {
         m_thread = std::thread([this] { ThreadMain(); });
 
         Log("Head input: hold Mouse Back or Right Ctrl to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
-            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move and R to recentre\n",
+            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre and O to toggle the inset "
+            "outline\n",
             m_radiansPerPixel * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
             m_metersPerSecond);
@@ -331,6 +339,24 @@ namespace phantomhmd {
         case k_scanO:
             letterKey = OutlineKey;
             break;
+        case k_scanG:
+            letterKey = GazeSourceKey;
+            break;
+        case k_scanL:
+            letterKey = GazeLossKey;
+            break;
+        case k_scanC:
+            letterKey = GazeCentreKey;
+            break;
+        case k_scanT:
+            letterKey = GazeLatencyKey;
+            break;
+        case k_scanN:
+            letterKey = GazeNoiseKey;
+            break;
+        case k_scanB:
+            letterKey = GazeDropoutsKey;
+            break;
         }
         if (letterKey >= 0) {
             // Whoever got the press keeps the key (including auto-repeat) until it is released.
@@ -351,6 +377,19 @@ namespace phantomhmd {
                 if (letterKey == OutlineKey) {
                     if (firstPress) {
                         m_insetOutline = !m_insetOutline.load();
+                    }
+                    return true;
+                }
+                if (letterKey >= GazeSourceKey) {
+                    if (firstPress && m_gazeCommandHandler) {
+                        static constexpr GazeCommand commands[] = {GazeCommand::CycleSource,
+                                                                   GazeCommand::ToggleLoss,
+                                                                   GazeCommand::ToggleCentreLock,
+                                                                   GazeCommand::CycleLatency,
+                                                                   GazeCommand::CycleNoise,
+                                                                   GazeCommand::ToggleDropouts};
+                        static_assert(std::size(commands) == LetterKeyCount - GazeSourceKey);
+                        m_gazeCommandHandler(commands[letterKey - GazeSourceKey]);
                     }
                     return true;
                 }
@@ -493,6 +532,7 @@ namespace phantomhmd {
             return;
         }
         m_looking = looking;
+        m_lookingPublic = looking;
 
         if (!looking) {
             LARGE_INTEGER now{};

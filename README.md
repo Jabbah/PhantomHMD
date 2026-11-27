@@ -14,8 +14,8 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 | Independent of Virtual Desktop (always uses the emulated headset) | Works |
 | Viewer window (beside the game, never takes focus), with quad and cylinder UI layers | Works |
 | Mouse/keyboard head control while the game keeps focus | Works |
-| Varjo quad views (fixed, centred inset; inner views composited into the viewer with an outline) | Works |
-| Emulated foveated gaze | Planned |
+| Varjo quad views (inner views composited into the viewer with an outline) | Works |
+| Emulated eye tracking: the cursor over the viewer is the gaze; the foveated inset follows it. Latency, noise, dropouts, saccades | Works |
 | Inspection overlays, capture, performance HUD | Planned |
 
 ## Using it
@@ -29,6 +29,45 @@ set XR_RUNTIME_JSON=<path>\bin\x64\Release\phantomhmd-openxr.json
 For Steam games, which can relaunch themselves through Steam and lose the variable, use a small wrapper `.cmd` that sets the variable and then runs `start "" /wait %*`. Put it in the game's launch options as `"<path>\xr-launch.cmd" %command%`.
 
 The log is written to `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
+
+## Controls
+
+The game keeps the keyboard focus; these keys are read with low-level hooks.
+
+| Key | Action |
+|---|---|
+| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile) |
+| While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
+| While looking: **R** | Recentre (also Numpad 5) |
+| While looking: **O** | Show/hide the outline of the quad-views inset |
+| While looking: **G** | Gaze source: cursor → random saccades → saccade pattern |
+| While looking: **L** | Gaze lost on/off (the app gets no gaze; the inset goes back to the centre) |
+| While looking: **C** | Lock the gaze to the centre on/off |
+| While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
+| While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
+| While looking: **B** | Random gaze dropouts on/off |
+
+**Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
+
+Settings are DWORD values under `HKCU\SOFTWARE\PhantomHMD`, read when a session starts (they move to a settings file later):
+
+| Value | Default | Meaning |
+|---|---|---|
+| `look_sensitivity` | 150 | Head turn in millidegrees per pixel |
+| `look_invert_y` | 0 | 1 inverts the pitch |
+| `move_speed` | 500 | Head movement in mm/s |
+| `gaze_enabled` | 1 | 0 reports no eye tracker |
+| `gaze_rate` | 200 | Eye tracker rate in Hz |
+| `gaze_latency` | 0 | Gaze latency in ms |
+| `gaze_noise` | 0 | Gaze noise (standard deviation) in millidegrees |
+| `gaze_dropout_rate` | 0 | Random dropouts per minute (B uses 6 when this is 0) |
+| `gaze_dropout_duration` | 250 | Length of a dropout in ms |
+| `gaze_outside` | 0 | Cursor outside the eye panes: 0 holds the gaze, 1 centres it, 2 loses it |
+| `gaze_source` | 0 | 0 cursor, 1 random saccades, 2 saccade pattern |
+| `gaze_saccade_range` | 20 | Saccade targets within ± this many degrees |
+| `gaze_fixation` | 400 | Mean fixation time between saccades in ms |
+
+**OpenXR Toolkit breaks quad views** (it drops the inner views, and the app fails with `XR_ERROR_POSE_INVALID`). Disable it for quad-views testing, e.g. with `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1` in the wrapper.
 
 ## Test app
 

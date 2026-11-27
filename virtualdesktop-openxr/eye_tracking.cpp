@@ -257,6 +257,18 @@ namespace virtualdesktop_openxr {
 
             unitVector = Normalize({point.x - 0.5f, 0.5f - point.y, -0.35f});
 
+#ifdef PHANTOM_HMD
+        } else if (m_eyeTrackingType == EyeTracking::Emulated) {
+            // The cursor-driven eye tracker, after its latency/noise/loss pipeline.
+            XrVector2f angles{};
+            double ageSeconds = 0;
+            if (!m_emulatedGaze.GetGaze(angles, &ageSeconds)) {
+                return false;
+            }
+            unitVector = Normalize({std::tan(angles.x), std::tan(angles.y), -1.f});
+            sampleTime = ovrTimeToXrTime(ovr_GetTimeInSeconds() - ageSeconds);
+#endif
+
         } else {
             return false;
         }

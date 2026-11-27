@@ -35,7 +35,8 @@
 // - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
 //   the look keys are always swallowed while the hooks are installed, so they never reach the game.
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
-//   R recentres. Those keys are only taken while looking (a key keeps going to whoever got its press until it is
+//   R recentres. Also while looking: O toggles the quad-views inset outline, and G/L/C/T/N/B are gaze commands (see
+//   emulated_gaze.h). Those keys are only taken while looking (a key keeps going to whoever got its press until it is
 //   released), so the game still gets them the rest of the time.
 // - Settings (DWORD values under HKCU\SOFTWARE\PhantomHMD, read when the session is created):
 //     look_sensitivity  millidegrees per pixel of cursor movement (default 150)
@@ -43,6 +44,8 @@
 //     move_speed        millimetres per second (default 500)
 
 #ifdef PHANTOM_HMD
+
+#include "emulated_gaze.h"
 
 namespace phantomhmd {
 
@@ -68,10 +71,30 @@ namespace phantomhmd {
             return m_insetOutline.load();
         }
 
+        // Whether a look key is held (the head is being steered).
+        bool IsLooking() const {
+            return m_lookingPublic.load();
+        }
+
+        // Receives the gaze command keys, on the hook thread. Set before Start().
+        void SetGazeCommandHandler(std::function<void(GazeCommand)> handler) {
+            m_gazeCommandHandler = std::move(handler);
+        }
+
       private:
         enum MoveKey { Forward, Backward, Left, Right, Up, Down, MoveKeyCount };
         // Letter keys that act only while looking: the move keys, then these commands.
-        enum CommandKey { RecentreKey = MoveKeyCount, OutlineKey, LetterKeyCount };
+        enum CommandKey {
+            RecentreKey = MoveKeyCount,
+            OutlineKey,
+            GazeSourceKey,
+            GazeLossKey,
+            GazeCentreKey,
+            GazeLatencyKey,
+            GazeNoiseKey,
+            GazeDropoutsKey,
+            LetterKeyCount
+        };
 
         void ThreadMain();
         bool OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event);
@@ -100,12 +123,14 @@ namespace phantomhmd {
         bool m_restoreCursorPending{false};
         // Mouse buttons whose "down" was swallowed, so their "up" must be swallowed too.
         bool m_buttonDownSwallowed[5]{};
-        // Letter keys (W/S/A/D/E/Q, then R and O): pressed while looking and owned by us until released, or pressed
+        // Letter keys (W/S/A/D/E/Q, then R, O and the gaze keys): pressed while looking and owned by us until released, or pressed
         // while not looking and owned by the game until released.
         bool m_letterOurs[LetterKeyCount]{};
         bool m_letterGames[LetterKeyCount]{};
 
         std::atomic<bool> m_insetOutline{true};
+        std::atomic<bool> m_lookingPublic{false};
+        std::function<void(GazeCommand)> m_gazeCommandHandler;
 
         // Head state (shared with the frame thread).
         std::mutex m_poseMutex;

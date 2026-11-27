@@ -165,6 +165,13 @@ namespace virtualdesktop_openxr {
 
 #ifdef PHANTOM_HMD
         if (!m_isHeadless) {
+            if (m_eyeTrackingType == EyeTracking::Emulated) {
+                m_emulatedGaze.Start(m_cachedEyeFov, [this] { return m_headInput.IsLooking(); });
+                m_headInput.SetGazeCommandHandler(
+                    [this](phantomhmd::GazeCommand command) { m_emulatedGaze.OnCommand(command); });
+            } else {
+                m_headInput.SetGazeCommandHandler({});
+            }
             m_headInput.Start();
         }
 #endif
@@ -246,6 +253,7 @@ namespace virtualdesktop_openxr {
 
 #ifdef PHANTOM_HMD
         m_headInput.Stop();
+        m_emulatedGaze.Stop();
 #endif
 
         // Shutdown the mirror window.

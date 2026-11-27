@@ -113,13 +113,31 @@ namespace virtualdesktop_openxr {
         return isQuadViewConfiguration(type) ? 4 : xr::StereoView::Count;
     }
 
-    XrFovf OpenXrRuntime::getViewFov(XrViewConfigurationType type, uint32_t viewIndex, bool foveated) const {
+    XrFovf OpenXrRuntime::getViewFov(XrViewConfigurationType type,
+                                     uint32_t viewIndex,
+                                     bool foveated,
+                                     const XrVector2f* gazeAngles) const {
         const XrFovf& outer = m_cachedEyeFov[viewIndex % xr::StereoView::Count];
         if (!isQuadViewConfiguration(type) || viewIndex < xr::StereoView::Count) {
             return outer;
         }
-        // Fixed inset, centred straight ahead. Phase 6 centres the foveated inset on the emulated gaze.
-        return makeInnerFov(outer, foveated ? k_foveatedInnerFovFraction : k_innerFovFraction, 0.f, 0.f);
+        if (!foveated) {
+            // Fixed inset, centred straight ahead.
+            return makeInnerFov(outer, k_innerFovFraction, 0.f, 0.f);
+        }
+        // Foveated inset: centred on the gaze (the same direction for both eyes, ie: gaze at infinity), or straight
+        // ahead without a valid gaze. It keeps the foveated size either way, so the recommended resolution still fits.
+        return makeInnerFov(outer,
+                            k_foveatedInnerFovFraction,
+                            gazeAngles ? gazeAngles->x : 0.f,
+                            gazeAngles ? gazeAngles->y : 0.f);
+    }
+
+    bool OpenXrRuntime::getFoveatedGaze(XrVector2f& gazeAngles) const {
+        if (m_eyeTrackingType != EyeTracking::Emulated) {
+            return false;
+        }
+        return m_emulatedGaze.GetGaze(gazeAngles);
     }
 
     // Diagnostics: the app gets only an error code for a rejected pose, so say which pose it was (first few only).
@@ -364,7 +382,9 @@ namespace virtualdesktop_openxr {
             const XrRect2Di& outerRect = outerView.subImage.imageRect;
             const XrRect2Di& innerRect = innerView.subImage.imageRect;
             const float outerTanWidth = tan(outerView.fov.angleRight) - tan(outerView.fov.angleLeft);
-            const float innerTanWidth = tan(innerView.fov.angleRight) - tan(innerView.fov.angleLeft);
+            // The inner view's density where it is centred: its tangent width changes as the inset follows the gaze,
+            // its angular width doesn't, so the composited image keeps its size (and swapchain) while the gaze moves.
+            const float innerTanWidth = 2 * tan((innerView.fov.angleRight - innerView.fov.angleLeft) / 2);
             float scale = 1.f;
             if (outerTanWidth > 0 && innerTanWidth > 0 && outerRect.extent.width > 0) {
                 scale = (innerRect.extent.width / innerTanWidth) / (outerRect.extent.width / outerTanWidth);

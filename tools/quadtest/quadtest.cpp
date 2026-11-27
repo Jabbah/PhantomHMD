@@ -35,7 +35,7 @@
 //
 // Without quad views the app falls back to stereo, so it runs on any D3D12 runtime.
 //
-// Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug]
+// Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug] [--trace-inset]
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -259,6 +259,7 @@ float4 psmain(V2P i) : SV_Target {
         bool noLayers{false};
         bool noTint{false};
         bool debug{false};
+        bool traceInset{false};
     };
 
     std::atomic<bool> g_quit{false};
@@ -324,9 +325,11 @@ float4 psmain(V2P i) : SV_Target {
                 o.noTint = true;
             } else if (a == "--debug") {
                 o.debug = true;
+            } else if (a == "--trace-inset") {
+                o.traceInset = true;
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
-                       "[--debug]\n");
+                       "[--debug] [--trace-inset]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
@@ -937,6 +940,19 @@ int main(int argc, char** argv) {
         XrView views[kMaxViews] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}, {XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
         uint32_t located = 0;
         CHECK(xrLocateViews(session, &locateInfo, &viewState, viewCount, &located, views));
+        if (options.traceInset && located > 2) {
+            // The left inner view's centre each time it moves, with a QPC timestamp, to measure gaze latency.
+            static float lastX = 1e9f, lastY = 1e9f;
+            const float x = DegreesOf((views[2].fov.angleLeft + views[2].fov.angleRight) / 2);
+            const float y = DegreesOf((views[2].fov.angleDown + views[2].fov.angleUp) / 2);
+            if (x != lastX || y != lastY) {
+                LARGE_INTEGER qpc{};
+                QueryPerformanceCounter(&qpc);
+                printf("inset %lld %.2f %.2f\n", (long long)qpc.QuadPart, x, y);
+                lastX = x;
+                lastY = y;
+            }
+        }
 
         const auto now = std::chrono::steady_clock::now();
         if (std::chrono::duration<double>(now - lastPrint).count() >= 1.0) {

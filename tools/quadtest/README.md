@@ -43,8 +43,13 @@ tools\quadtest\bin\quadtest.exe
 | `--no-layers` | Projection layer only |
 | `--no-tint` | Don't tint the checkerboard per view |
 | `--debug` | Enable the D3D12 debug layer and print its warnings and errors |
+| `--trace-inset` | Print the left inner view's centre (degrees) with a QPC timestamp each time it moves, to measure gaze latency |
 
 `Test-QuadTest.ps1 [-Seconds 8] [-Out quadtest.png] [-QuadArgs '--no-layers']` runs it on this repo's PhantomHMD build and saves a capture of the viewer window to `bin\`.
+
+Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run:
+- `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, centre lock, noise, saccades), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
+- `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
 
 ## Notes
 

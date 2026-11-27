@@ -60,6 +60,8 @@ namespace virtualdesktop_openxr {
         constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
         constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         constexpr UINT_PTR k_titleTimerId = 1;
+        // Often enough for the gaze status in the title to follow the hotkeys.
+        constexpr UINT k_titlePeriodMs = 250;
         constexpr LONG k_minClientHeight = 120;
 
         // Shared between the window thread (writer) and the frame thread (reader).
@@ -279,16 +281,20 @@ namespace virtualdesktop_openxr {
                 m_mirrorWindowHwnd = hwnd;
             }
             m_mirrorWindowReady = true;
+            // The cursor over the eye panes is the emulated gaze.
+            m_emulatedGaze.SetViewerWindow(hwnd);
 
             // Show without taking focus from the app.
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            SetTimer(hwnd, k_titleTimerId, 1000, nullptr);
+            SetTimer(hwnd, k_titleTimerId, k_titlePeriodMs, nullptr);
 
             MSG msg;
             while (GetMessage(&msg, nullptr, 0, 0) > 0) {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
+
+            m_emulatedGaze.SetViewerWindow(nullptr);
 
             // Free resources ASAP.
             {
@@ -433,9 +439,17 @@ namespace virtualdesktop_openxr {
 
         case WM_TIMER:
             if (wParam == k_titleTimerId) {
-                const std::string title = fmt::format(
-                    RUNTIME_PRETTY_NAME " - {} ({} FPS)", m_applicationName.c_str(), g_fps.load());
-                SetWindowTextA(hwnd, title.c_str());
+                std::string title =
+                    fmt::format(RUNTIME_PRETTY_NAME " - {} ({} FPS)", m_applicationName.c_str(), g_fps.load());
+                if (m_emulatedGaze.IsRunning()) {
+                    title += " - " + m_emulatedGaze.GetStatus();
+                }
+                // Only when it changed, to avoid redrawing the caption 4 times a second.
+                char current[512]{};
+                GetWindowTextA(hwnd, current, (int)std::size(current));
+                if (title != current) {
+                    SetWindowTextA(hwnd, title.c_str());
+                }
             }
             return 0;
 

@@ -361,6 +361,9 @@ namespace virtualdesktop_openxr {
         const uint32_t viewCount = getViewCount(viewLocateInfo->viewConfigurationType);
         const bool foveated = isFoveatedRenderingActive(viewLocateInfo->next);
         logLocateViewsCall(viewLocateInfo->viewConfigurationType, viewCapacityInput, foveated);
+        // One gaze sample for all views of this call.
+        XrVector2f gazeAngles{};
+        const bool hasGaze = foveated && getFoveatedGaze(gazeAngles);
 #else
         const uint32_t viewCount = xr::StereoView::Count;
 #endif
@@ -402,7 +405,8 @@ namespace virtualdesktop_openxr {
 #ifdef PHANTOM_HMD
                     // Quad views: the inner views 2/3 share the pose of their eye's outer view.
                     views[i].pose = ovrPoseToXrPose(eyePoses[i % xr::StereoView::Count]);
-                    views[i].fov = getViewFov(viewLocateInfo->viewConfigurationType, i, foveated);
+                    views[i].fov = getViewFov(
+                        viewLocateInfo->viewConfigurationType, i, foveated, hasGaze ? &gazeAngles : nullptr);
 #else
                     views[i].pose = ovrPoseToXrPose(eyePoses[i]);
                     views[i].fov = m_cachedEyeFov[i];
@@ -625,13 +629,22 @@ namespace virtualdesktop_openxr {
         }
 
 #ifdef PHANTOM_HMD
-        // The combined eye gaze space (XR_VARJO_foveated_rendering) starts between the eyes, like VIEW space, and
-        // looks along the gaze. Without emulated gaze yet (Phase 6), the gaze is straight ahead.
-        if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_VIEW ||
-            xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO) {
-#else
-        if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_VIEW) {
+        if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_COMBINED_EYE_VARJO) {
+            // The combined eye gaze space (XR_VARJO_foveated_rendering) starts between the eyes, like VIEW space, and
+            // looks along the gaze. Without a valid gaze, only its position is valid (the orientation is the head's).
+            result = getHmdPose(time, pose, velocity);
+            XrPosef gazePose;
+            if (getEyeTrackerPose(time, gazePose, nullptr)) {
+                pose = gazePose;
+            } else {
+                result &= ~(XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
+            }
+            if (velocity) {
+                velocity->velocityFlags &= ~XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+            }
+        } else
 #endif
+        if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_VIEW) {
             // VIEW space if the headset pose.
             result = getHmdPose(time, pose, velocity);
         } else if (xrSpace.referenceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
@@ -917,8 +930,17 @@ namespace virtualdesktop_openxr {
             return 0;
         }
 
+#ifdef PHANTOM_HMD
+        // The rotation that turns forward (-Z) into the gaze direction: pitch up by asin(y), then yaw by atan2(-x, -z).
+        const XrPosef eyeGaze =
+            Pose::MakePose(Quaternion::RotationRollPitchYaw({std::asin(std::clamp(eyeGazeVector.y, -1.f, 1.f)),
+                                                             std::atan2(-eyeGazeVector.x, -eyeGazeVector.z),
+                                                             0.f}),
+                           XrVector3f{0, 0, 0});
+#else
         const XrPosef eyeGaze = Pose::MakePose(
             Quaternion::RotationRollPitchYaw({tan(eyeGazeVector.y), -tan(eyeGazeVector.x), 0.f}), XrVector3f{0, 0, 0});
+#endif
 
         // TODO: Need optimization here, in all likelyhood, the caller is looking for eye gaze relative to VIEW
         // space,
