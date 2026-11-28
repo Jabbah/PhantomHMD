@@ -119,6 +119,127 @@ namespace virtualdesktop_openxr {
     } // namespace
 
     // Called when the session is created: the API layers are loaded by then.
+    namespace {
+        constexpr uint32_t k_maxLayerStructureLogs = 40;
+
+        std::string describePose(const XrPosef& pose) {
+            return fmt::format("pos ({:.2f}, {:.2f}, {:.2f}) rot ({:.3f}, {:.3f}, {:.3f}, {:.3f})",
+                               pose.position.x,
+                               pose.position.y,
+                               pose.position.z,
+                               pose.orientation.x,
+                               pose.orientation.y,
+                               pose.orientation.z,
+                               pose.orientation.w);
+        }
+    } // namespace
+
+    // The structure leaves out poses (a world-locked menu may move every frame); the logged lines include them.
+    void OpenXrRuntime::logLayerStructure(const XrFrameEndInfo& frameEndInfo) {
+        if (m_layerStructureLogs > k_maxLayerStructureLogs) {
+            return;
+        }
+
+        std::shared_lock lock(m_actionsAndSpacesMutex);
+        const auto describeSpace = [this](XrSpace space) -> std::string {
+            if (!m_spaces.count(space)) {
+                return "invalid space";
+            }
+            const auto& xrSpace = *(const Space*)space;
+            if (xrSpace.action != XR_NULL_HANDLE) {
+                return "action space";
+            }
+            switch (xrSpace.referenceType) {
+            case XR_REFERENCE_SPACE_TYPE_VIEW:
+                return "VIEW";
+            case XR_REFERENCE_SPACE_TYPE_LOCAL:
+                return "LOCAL";
+            case XR_REFERENCE_SPACE_TYPE_STAGE:
+                return "STAGE";
+            default:
+                return fmt::format("space type {}", (int)xrSpace.referenceType);
+            }
+        };
+
+        const auto describeSubImage = [this](const XrSwapchainSubImage& subImage) -> std::string {
+            if (!m_swapchains.count(subImage.swapchain)) {
+                return "invalid swapchain";
+            }
+            const auto& xrSwapchain = *(const Swapchain*)subImage.swapchain;
+            return fmt::format("swapchain {}x{}{}{} rect {},{} {}x{}",
+                               xrSwapchain.xrDesc.width,
+                               xrSwapchain.xrDesc.height,
+                               xrSwapchain.xrDesc.arraySize > 1 ? fmt::format(" slice {}", subImage.imageArrayIndex)
+                                                                : std::string(),
+                               (xrSwapchain.xrDesc.createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT) ? " static"
+                                                                                                        : "",
+                               subImage.imageRect.offset.x,
+                               subImage.imageRect.offset.y,
+                               subImage.imageRect.extent.width,
+                               subImage.imageRect.extent.height);
+        };
+
+        std::string structure = fmt::format("{} layer(s), blend mode {}", frameEndInfo.layerCount, (int)frameEndInfo.environmentBlendMode);
+        std::vector<std::string> lines;
+        for (uint32_t i = 0; i < frameEndInfo.layerCount; i++) {
+            const XrCompositionLayerBaseHeader* header = frameEndInfo.layers[i];
+            if (!header) {
+                structure += " | null";
+                lines.push_back("null layer");
+                continue;
+            }
+            std::string what;
+            std::string pose;
+            const std::string space = describeSpace(header->space);
+            if (header->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+                const auto& proj = *reinterpret_cast<const XrCompositionLayerProjection*>(header);
+                what = fmt::format("projection in {}, {} view(s)", space, proj.viewCount);
+                for (uint32_t v = 0; v < proj.viewCount && v < 4; v++) {
+                    what += fmt::format("; view {}: {}", v, describeSubImage(proj.views[v].subImage));
+                }
+            } else if (header->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+                const auto& quad = *reinterpret_cast<const XrCompositionLayerQuad*>(header);
+                what = fmt::format("quad in {}, {:.2f} x {:.2f} m, eye visibility {}, {}",
+                                   space,
+                                   quad.size.width,
+                                   quad.size.height,
+                                   (int)quad.eyeVisibility,
+                                   describeSubImage(quad.subImage));
+                pose = describePose(quad.pose);
+            } else if (header->type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR) {
+                const auto& cylinder = *reinterpret_cast<const XrCompositionLayerCylinderKHR*>(header);
+                what = fmt::format("cylinder in {}, radius {:.2f} m, angle {:.1f} deg, aspect {:.3f}, eye visibility {}, {}",
+                                   space,
+                                   cylinder.radius,
+                                   cylinder.centralAngle * 180.f / 3.14159265f,
+                                   cylinder.aspectRatio,
+                                   (int)cylinder.eyeVisibility,
+                                   describeSubImage(cylinder.subImage));
+                pose = describePose(cylinder.pose);
+            } else if (header->type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR) {
+                what = fmt::format("cube in {}", space);
+            } else {
+                what = fmt::format("layer type {} in {}", (int)header->type, space);
+            }
+            what += fmt::format(", flags 0x{:x}", header->layerFlags);
+            structure += " | " + what;
+            lines.push_back(pose.empty() ? what : what + ", " + pose);
+        }
+
+        if (structure == m_lastLayerStructure) {
+            return;
+        }
+        m_lastLayerStructure = structure;
+        if (m_layerStructureLogs++ == k_maxLayerStructureLogs) {
+            Log("Composition layers: further changes are not logged this session\n");
+            return;
+        }
+        Log("Composition layers: %u (blend mode %d)\n", frameEndInfo.layerCount, (int)frameEndInfo.environmentBlendMode);
+        for (size_t i = 0; i < lines.size(); i++) {
+            Log("  layer %zu: %s\n", i, lines[i].c_str());
+        }
+    }
+
     void OpenXrRuntime::detectApiLayers() {
         m_apiLayers.clear();
         m_apiLayerWarning.clear();

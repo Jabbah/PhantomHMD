@@ -463,6 +463,9 @@ namespace virtualdesktop_openxr {
                 m_gpuTimerPrecomposition[m_currentTimerIndex]->start();
             }
 
+#ifdef PHANTOM_HMD
+            logLayerStructure(*frameEndInfo);
+#endif
             m_precompositor.displayTime = frameEndInfo->displayTime;
             m_precompositor.isFirstProjectionLayer = true;
             m_precompositor.resolvedSwapchainImages.clear();
