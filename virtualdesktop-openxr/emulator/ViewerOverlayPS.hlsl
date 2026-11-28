@@ -20,8 +20,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Viewer inspection overlays (emulator/inspection.h), alpha-blended over the viewer's image: the gaze reticle on each
-// eye pane and the magnifier. All positions are in viewer (client area) pixels.
+// Viewer overlays (emulator/inspection.h, perf_hud.h), alpha-blended over the viewer's image: the gaze reticle on each
+// eye pane, the magnifier and the performance HUD. All positions are in viewer (client area) pixels.
 // The magnifier point-samples its source (Load, no filtering) and writes the raw values, which is what the viewer's
 // UNORM swapchain expects (the source holds the same encoding as the viewer image).
 
@@ -31,9 +31,12 @@ cbuffer config : register(b0) {
     float4 LoupeSource; // focus point in source pixels xy, source size
     float4 LoupeMark;   // magnified point in the viewer xy (when it isn't the loupe's centre), 1 = shown, 1 = loupe on
     float4 Scale;       // line width in viewer pixels
+    float4 Hud;         // top left xy, size zw (0: off)
 };
 
 Texture2D Source : register(t0);
+// The HUD's bitmap: colours over black, alpha = coverage.
+Texture2D HudBitmap : register(t1);
 
 float coverage(float distance, float halfWidth) {
     return saturate(halfWidth + 0.5 - abs(distance));
@@ -68,6 +71,16 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
                 color = 1 - color;
             }
             return float4(color, 1);
+        }
+    }
+
+    // Performance HUD: the text over a translucent dark panel.
+    if (Hud.z > 0) {
+        const float2 d = p - Hud.xy;
+        if (all(d >= 0) && all(d < Hud.zw)) {
+            const float4 texel = HudBitmap.Load(int3((int2)d, 0));
+            const float alpha = 0.7 + 0.3 * texel.a;
+            return float4(texel.rgb / alpha, alpha);
         }
     }
 

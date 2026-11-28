@@ -168,12 +168,28 @@ namespace virtualdesktop_openxr {
             if (m_eyeTrackingType == EyeTracking::Emulated) {
                 const float eyeYaw[] = {getEyeYawAngle(xr::StereoView::Left), getEyeYawAngle(xr::StereoView::Right)};
                 m_emulatedGaze.Start(m_cachedEyeFov, eyeYaw, [this] { return m_headInput.IsLooking(); });
-                m_headInput.SetGazeCommandHandler(
-                    [this](phantomhmd::GazeCommand command) { m_emulatedGaze.OnCommand(command); });
+                m_headInput.SetGazeCommandHandler([this](phantomhmd::GazeCommand command) {
+                    m_emulatedGaze.OnCommand(command);
+                    m_emulatedGaze.GetConfig().Store();
+                    phantomhmd::Settings::Get().Save();
+                });
             } else {
                 m_headInput.SetGazeCommandHandler({});
             }
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
+            detectApiLayers();
+            m_frameStats.Reset();
+            m_perfHud.Load();
+            m_capture.Start();
+            m_headInput.SetToolCommandHandler([this](phantomhmd::ToolCommand command) {
+                if (command == phantomhmd::ToolCommand::Capture) {
+                    m_capture.Request();
+                } else {
+                    m_perfHud.Toggle();
+                    m_perfHud.Store();
+                    phantomhmd::Settings::Get().Save();
+                }
+            });
             // The magnifier holds the gaze, so the inset stays put while the cursor moves the loupe.
             if (m_eyeTrackingType == EyeTracking::Emulated) {
                 m_inspection.SetMagnifierHandler([this](bool on) { m_emulatedGaze.SetAutoHold(on); });
@@ -181,8 +197,11 @@ namespace virtualdesktop_openxr {
                 m_inspection.SetMagnifierHandler({});
             }
             m_inspection.Start();
-            m_headInput.SetInspectionCommandHandler(
-                [this](phantomhmd::InspectionCommand command) { m_inspection.OnCommand(command); });
+            m_headInput.SetInspectionCommandHandler([this](phantomhmd::InspectionCommand command) {
+                m_inspection.OnCommand(command);
+                m_inspection.GetConfig().Store();
+                phantomhmd::Settings::Get().Save();
+            });
             m_headInput.Start();
 
             phantomhmd::SettingsPanel::Host panelHost;
@@ -191,6 +210,8 @@ namespace virtualdesktop_openxr {
             panelHost.gaze = m_eyeTrackingType == EyeTracking::Emulated ? &m_emulatedGaze : nullptr;
             panelHost.head = &m_headInput;
             panelHost.inspection = &m_inspection;
+            panelHost.perfHud = &m_perfHud;
+            panelHost.capture = &m_capture;
             panelHost.describeSession = [this]() -> std::string {
                 if (m_sessionState == XR_SESSION_STATE_IDLE || m_sessionState == XR_SESSION_STATE_READY) {
                     return "(not running)";
@@ -280,6 +301,7 @@ namespace virtualdesktop_openxr {
         m_settingsPanel.Stop();
         m_headInput.Stop();
         m_emulatedGaze.Stop();
+        m_capture.Stop();
 #endif
 
         // Shutdown the mirror window.

@@ -27,8 +27,8 @@
 // - Input comes from low-level hooks (WH_MOUSE_LL, WH_KEYBOARD_LL) on a dedicated thread. Raw Input is not used: we
 //   run inside the game's process, and Raw Input registration is per process, so registering it would take the
 //   game's own keyboard/mouse registration away from it.
-// - Holding a look key (mouse side button "back", Right Ctrl, or Left Ctrl while the app or its console window has the
-//   focus) turns mouse movement into yaw/pitch. While looking, mouse movement, wheel and clicks are swallowed, so the game does not see them. The hook only stops mouse
+// - Holding a look key (mouse side button "back", Right Ctrl, or with look_left_ctrl Left Ctrl while the app or its
+//   console window has the focus) turns mouse movement into yaw/pitch. While looking, mouse movement, wheel and clicks are swallowed, so the game does not see them. The hook only stops mouse
 //   messages; Raw Input still reports swallowed mouse events, so GetRawInputData()/GetRawInputBuffer() are detoured
 //   (Detours, in-process) to blank the mouse data the game reads back while looking. Mouse Back is always blanked.
 //   GameInput is not covered.
@@ -37,7 +37,8 @@
 //   Ctrl only when it goes down while the app has the focus (it then doesn't reach the game either).
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
 //   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel,
-//   I/M/V are inspection commands (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
+//   X takes a capture (see capture.h), H toggles the performance HUD (see perf_hud.h), I/M/V are inspection commands
+//   (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
 //   keys are only taken while looking (a key keeps going to whoever got its press until it is released), so the game
 //   still gets them the rest of the time.
 // - Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
@@ -45,7 +46,7 @@
 //     look_invert_y     1 to invert pitch (default 0)
 //     move_speed        millimetres per second (default 500)
 //     inset_outline     1 to show the quad-views inset outline when the session starts (default 1)
-//     look_left_ctrl    1 to make Left Ctrl a look key too (default 1)
+//     look_left_ctrl    1 to make Left Ctrl a look key too (default 0)
 
 #ifdef PHANTOM_HMD
 
@@ -54,12 +55,18 @@
 
 namespace phantomhmd {
 
+    // Commands from the hotkeys for the capture and the performance HUD.
+    enum class ToolCommand {
+        Capture,
+        TogglePerfHud,
+    };
+
     struct HeadConfig {
         float sensitivity{150};  // millidegrees per pixel
         bool invertY{false};
         float moveSpeed{500};  // mm/s
         bool insetOutline{true};
-        bool leftCtrlLooks{true};
+        bool leftCtrlLooks{false};
 
         static HeadConfig Load();
         // To settings.json (without saving the file).
@@ -107,6 +114,11 @@ namespace phantomhmd {
             m_inspectionCommandHandler = std::move(handler);
         }
 
+        // Receives the capture and HUD keys (X and H while looking), on the hook thread. Set before Start().
+        void SetToolCommandHandler(std::function<void(ToolCommand)> handler) {
+            m_toolCommandHandler = std::move(handler);
+        }
+
         // Receives the settings panel key (P while looking), on the hook thread. Set before Start().
         void SetPanelToggleHandler(std::function<void()> handler) {
             m_panelToggleHandler = std::move(handler);
@@ -119,6 +131,8 @@ namespace phantomhmd {
             RecentreKey = MoveKeyCount,
             OutlineKey,
             PanelKey,
+            CaptureKey,
+            PerfHudKey,
             InsetViewKey,
             MagnifierKey,
             ReticleKey,
@@ -149,7 +163,7 @@ namespace phantomhmd {
         std::atomic<float> m_radiansPerPixel{0};
         std::atomic<bool> m_invertY{false};
         std::atomic<float> m_metersPerSecond{0};
-        std::atomic<bool> m_leftCtrlLooks{true};
+        std::atomic<bool> m_leftCtrlLooks{false};
 
         // Look state (hook thread only).
         bool m_lookByButton{false};
@@ -171,6 +185,7 @@ namespace phantomhmd {
         std::atomic<bool> m_lookingPublic{false};
         std::function<void(GazeCommand)> m_gazeCommandHandler;
         std::function<void()> m_panelToggleHandler;
+        std::function<void(ToolCommand)> m_toolCommandHandler;
         std::function<void(InspectionCommand)> m_inspectionCommandHandler;
 
         // Head state (shared with the frame thread).

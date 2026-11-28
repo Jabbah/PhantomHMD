@@ -205,6 +205,11 @@ namespace virtualdesktop_openxr {
 
         m_applicationName = createInfo->applicationInfo.applicationName;
         m_isUnity = startsWith(createInfo->applicationInfo.engineName, "Unity");
+#ifdef PHANTOM_HMD
+        m_engineName = createInfo->applicationInfo.engineName;
+        m_applicationVersion = createInfo->applicationInfo.applicationVersion;
+        m_engineVersion = createInfo->applicationInfo.engineVersion;
+#endif
 
         Log("Application: %s (%s); Engine: %s\n",
             m_applicationName.c_str(),

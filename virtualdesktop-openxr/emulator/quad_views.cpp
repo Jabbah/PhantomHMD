@@ -235,7 +235,7 @@ namespace virtualdesktop_openxr {
         CHECK_HRCMD(m_ovrSubmissionDevice->CreatePixelShader(
             g_ViewerOverlayPS, sizeof(g_ViewerOverlayPS), nullptr, m_viewerOverlayPS.ReleaseAndGetAddressOf()));
         setDebugName(m_viewerOverlayPS.Get(), "Viewer Overlay PS");
-        desc.ByteWidth = 6 * 4 * sizeof(float);
+        desc.ByteWidth = 7 * 4 * sizeof(float);
         CHECK_HRCMD(
             m_ovrSubmissionDevice->CreateBuffer(&desc, nullptr, m_viewerOverlayConstants.ReleaseAndGetAddressOf()));
         setDebugName(m_viewerOverlayConstants.Get(), "Viewer Overlay Constants");
@@ -270,6 +270,10 @@ namespace virtualdesktop_openxr {
         m_viewerOverlayPS.Reset();
         m_viewerOverlayConstants.Reset();
         m_viewerOverlayBlend.Reset();
+        m_hudSRV.Reset();
+        m_hudTexture.Reset();
+        m_hudVersion = 0;
+        m_hudWidth = m_hudHeight = 0;
     }
 
     void OpenXrRuntime::ensureQuadCompositeOutput(uint32_t eye, const ovrSizei& size, bool isSRGB) {

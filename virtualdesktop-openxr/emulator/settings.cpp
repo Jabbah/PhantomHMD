@@ -149,6 +149,18 @@ namespace phantomhmd {
         m_dirty = true;
     }
 
+    std::string Settings::Serialize() {
+        std::unique_lock lock(m_mutex);
+        LoadLocked();
+        char* text = m_root ? cJSON_Print(m_root) : nullptr;
+        if (!text) {
+            return "{}";
+        }
+        const std::string contents(text);
+        cJSON_free(text);
+        return contents;
+    }
+
     void Settings::Save() {
         std::unique_lock lock(m_mutex);
         if (!m_dirty || !m_root) {

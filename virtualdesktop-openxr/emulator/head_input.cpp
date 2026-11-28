@@ -73,6 +73,8 @@ namespace phantomhmd {
         constexpr DWORD k_scanI = 0x17;
         constexpr DWORD k_scanM = 0x32;
         constexpr DWORD k_scanV = 0x2F;
+        constexpr DWORD k_scanX = 0x2D;
+        constexpr DWORD k_scanH = 0x23;
 
         float GetSetting(const char* name, float defaultValue) {
             return Settings::Get().GetNumber(name, defaultValue);
@@ -152,7 +154,7 @@ namespace phantomhmd {
         config.invertY = GetSetting("look_invert_y", 0.f) != 0.f;
         config.moveSpeed = std::clamp(GetSetting("move_speed", 500.f), 1.f, 20000.f);
         config.insetOutline = GetSetting("inset_outline", 1.f) != 0.f;
-        config.leftCtrlLooks = GetSetting("look_left_ctrl", 1.f) != 0.f;
+        config.leftCtrlLooks = GetSetting("look_left_ctrl", 0.f) != 0.f;
         return config;
     }
 
@@ -238,7 +240,8 @@ namespace phantomhmd {
 
         Log("Head input: hold Mouse Back or Right Ctrl%s to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
             "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre, O to toggle the inset "
-            "outline, I/M/V for the inspection overlays and P to open the settings panel\n",
+            "outline, I/M/V for the inspection overlays, X to capture, H for the performance HUD and P to open the "
+            "settings panel\n",
             m_leftCtrlLooks ? " (or Left Ctrl while the app has the focus)" : "",
             m_radiansPerPixel.load() * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
@@ -421,6 +424,12 @@ namespace phantomhmd {
         case k_scanP:
             letterKey = PanelKey;
             break;
+        case k_scanX:
+            letterKey = CaptureKey;
+            break;
+        case k_scanH:
+            letterKey = PerfHudKey;
+            break;
         case k_scanI:
             letterKey = InsetViewKey;
             break;
@@ -474,6 +483,13 @@ namespace phantomhmd {
                 if (letterKey == PanelKey) {
                     if (firstPress && m_panelToggleHandler) {
                         m_panelToggleHandler();
+                    }
+                    return true;
+                }
+                if (letterKey == CaptureKey || letterKey == PerfHudKey) {
+                    if (firstPress && m_toolCommandHandler) {
+                        m_toolCommandHandler(letterKey == CaptureKey ? ToolCommand::Capture
+                                                                     : ToolCommand::TogglePerfHud);
                     }
                     return true;
                 }

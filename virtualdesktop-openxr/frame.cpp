@@ -85,6 +85,8 @@ namespace virtualdesktop_openxr {
         updateSessionState();
 
 #ifdef PHANTOM_HMD
+        m_frameStats.OnWaitFrameEnter();
+
         // Feed the emulated head pose to OVRNull before the app locates views for this frame.
         if (m_headInput.IsRunning()) {
             const ovrPosef headPose = m_headInput.GetPose();
@@ -225,6 +227,10 @@ namespace virtualdesktop_openxr {
                           TLArg(frameState->predictedDisplayTime, "PredictedDisplayTime"),
                           TLArg(frameState->predictedDisplayPeriod, "PredictedDisplayPeriod"));
 
+#ifdef PHANTOM_HMD
+        m_frameStats.OnWaitFrameExit(m_displayRefreshRate);
+#endif
+
         return XR_SUCCESS;
     }
 
@@ -303,6 +309,10 @@ namespace virtualdesktop_openxr {
             // Our principle is to always query() a timer before we start() it. This means that we get measurements
             // with k_numGpuTimers frames latency.
             m_lastGpuFrameTimeUs = m_gpuTimerApp[m_currentTimerIndex] ? m_gpuTimerApp[m_currentTimerIndex]->query() : 0;
+#ifdef PHANTOM_HMD
+            m_frameStats.OnBeginFrame();
+            m_frameStats.SetAppGpuTime(k_numGpuTimers, m_lastGpuFrameTimeUs);
+#endif
 
             if (m_frameCompleted > 0) {
                 TraceLoggingWrite(g_traceProvider,
@@ -399,6 +409,19 @@ namespace virtualdesktop_openxr {
             if (m_gpuTimerApp[m_currentTimerIndex]) {
                 m_gpuTimerApp[m_currentTimerIndex]->stop();
             }
+#ifdef PHANTOM_HMD
+            m_frameStats.OnEndFrameEnter();
+            m_captureThisFrame = m_capture.TakeRequest();
+            if (m_captureThisFrame) {
+                m_capture.BeginFrame();
+                m_capturedViews.clear();
+                for (auto& file : m_capturedComposite) {
+                    file.clear();
+                }
+                m_capturedViewer.clear();
+                m_capturedLayerSpace = XR_NULL_HANDLE;
+            }
+#endif
 
             // Make sure the previous frame finished submission.
             if (m_useAsyncSubmission) {
@@ -430,7 +453,13 @@ namespace virtualdesktop_openxr {
             const auto lastPrecompositionTime = m_gpuTimerPrecomposition[m_currentTimerIndex]
                                                     ? m_gpuTimerPrecomposition[m_currentTimerIndex]->query()
                                                     : 0;
+#ifdef PHANTOM_HMD
+            // Always timed: the performance HUD shows it.
+            m_frameStats.SetCompositorGpuTime(k_numGpuTimers, lastPrecompositionTime);
+            if (m_gpuTimerPrecomposition[0]) {
+#else
             if (IsTraceEnabled() && m_gpuTimerPrecomposition[0]) {
+#endif
                 m_gpuTimerPrecomposition[m_currentTimerIndex]->start();
             }
 
@@ -513,7 +542,11 @@ namespace virtualdesktop_openxr {
                 layersAllocator.back().Header.Type = ovrLayerType_Disabled;
             }
 
+#ifdef PHANTOM_HMD
+            if (m_gpuTimerPrecomposition[0]) {
+#else
             if (IsTraceEnabled() && m_gpuTimerPrecomposition[0]) {
+#endif
                 m_gpuTimerPrecomposition[m_currentTimerIndex]->stop();
             }
 
@@ -570,6 +603,19 @@ namespace virtualdesktop_openxr {
                 ErrorLog("Failed to update the mirror window: %s\n", exc.what());
             }
 
+#ifdef PHANTOM_HMD
+            // Before the asynchronous submission thread may use the submission context.
+            try {
+                if (m_captureThisFrame) {
+                    finishCapture();
+                }
+                m_capture.Poll(m_ovrSubmissionContext.Get());
+            } catch (std::exception& exc) {
+                ErrorLog("Capture failed: %s\n", exc.what());
+            }
+            m_captureThisFrame = false;
+#endif
+
             // When using RenderDoc, signal a frame through the dummy swapchain.
             if (m_dxgiSwapchain) {
                 m_dxgiSwapchain->Present(0, 0);
@@ -607,6 +653,10 @@ namespace virtualdesktop_openxr {
                               TLArg(m_frameCompleted, "FrameCompleted"));
             m_frameCondVar.notify_all();
         }
+
+#ifdef PHANTOM_HMD
+        m_frameStats.OnEndFrameExit();
+#endif
 
         return XR_SUCCESS;
     }
@@ -814,6 +864,9 @@ namespace virtualdesktop_openxr {
             // Depth is not submitted: the inner views' depth is ignored, and the outer views' depth would not match
             // the composited image's viewport.
             layer.Header.Type = ovrLayerType_EyeFov;
+        }
+        if (m_precompositor.isFirstProjectionLayer) {
+            onProjectionLayerSubmitted(proj);
         }
 #endif
 

@@ -18,7 +18,7 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 | Emulated eye tracking: the cursor over the viewer is the gaze; the foveated inset follows it. Latency, noise, dropouts, saccades | Works |
 | Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), settings file and settings panel | Works |
 | Inspection overlays: inset tint, flicker and difference views, magnifier, gaze reticle | Works |
-| Capture, performance HUD | Planned |
+| Capture (each view at native resolution, composited images, viewer, metadata, frame timing), performance HUD | Works |
 
 ## Using it
 
@@ -38,7 +38,7 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 
 | Key | Action |
 |---|---|
-| Hold **Right Ctrl**, **Left Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). Left Ctrl only works while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it; turn it off with `look_left_ctrl` if the game needs Left Ctrl |
+| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). With `look_left_ctrl` (or *Left Ctrl looks too* in the panel), Left Ctrl looks too, but only while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it |
 | While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
 | While looking: **R** | Recentre (also Numpad 5) |
 | While looking: **O** | Show/hide the outline of the quad-views inset |
@@ -51,6 +51,8 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **I** | Inset view: normal → tint → flicker → difference (see *Inspection* below) |
 | While looking: **M** | Magnifier: off → 2× → 4× → 8× (holds the gaze while on) |
 | While looking: **V** | Gaze reticle on/off |
+| While looking: **X** | Capture the next frame (also the panel, and the viewer's window menu) |
+| While looking: **H** | Performance HUD on/off (also the panel, and the viewer's window menu) |
 | While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
 
 **Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. A held gaze (C, or the magnifier) stays where it was until released; lock to the centre is in the settings panel. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
@@ -64,7 +66,24 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 
 Tint, flicker and difference need quad views; the magnifier and the reticle work in stereo too.
 
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head and inspection settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
+**Capture:** X saves the next frame to a new folder (`<date>_<time>_<app>`) under `capture_folder`:
+- `view<N>-<role>.png`: each projection view the app submitted, at its native resolution (the view's `imageRect`). 8-bit formats are saved as PNG with the stored values (sRGB-encoded for sRGB formats). Other formats (16-bit float, 11/10-bit float, 10-bit) are saved as DDS with the raw data, plus a `-preview.png` (float values clamped and sRGB-encoded).
+- `composite-left.png`, `composite-right.png` (quad views): each eye's composited image as it goes to the viewer, with the outline and inset view if they are on.
+- `viewer.png`: the viewer image with its overlays.
+- `metadata.json`: the head pose, the gaze (raw, and after latency, noise and the rest) with the gaze settings, each view's FOV, pose, rect and swapchain (size, format, array slice), the preset, all settings, the app and engine names, the API layers loaded and the PhantomHMD version.
+- `frametiming.csv`: the last `frame_timing_seconds` of frames, with the columns the HUD shows.
+
+The images are copied on the GPU in the frame the capture is taken and written by a background thread, so the game doesn't stall. The HUD (or the panel) says when the folder is written.
+
+**Performance HUD:** H shows frame timings in the viewer's top left corner, averaged over the last second, with a graph of the last 240 frame times (red: missed frames; the grey line is the refresh period):
+- frame rate, the pacer's rate (the preset's refresh rate), and missed frames (frames over 1.5 refresh periods);
+- the frame time; time blocked in `xrWaitFrame`; the app's time from `xrWaitFrame` to `xrBeginFrame` and from `xrBeginFrame` to `xrEndFrame`; PhantomHMD's time in `xrEndFrame` (CPU) and its compositing work before OVRNull (GPU);
+- the pixels the app renders per frame, and for quad views, what stereo views covering the outer FOV at the inner views' pixel density would take;
+- the OpenXR API layers loaded. If OpenXR Toolkit or Quad-Views-Foveated is loaded, a warning shows (for 20 seconds after the session starts while the HUD is off).
+
+Caveats: PhantomHMD can't measure the app's GPU time. The "app GPU" figure is the GPU time between markers at `xrBeginFrame` and `xrEndFrame` on the app's queue, which can include idle time and miss work submitted elsewhere; use PresentMon or the game's own counters for real GPU timings. There is no video encoder and no headset compositor, so frame rates are higher than on a real headset. A GPU time that reads n/a was under a microsecond or not available.
+
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
 
 ## Settings
 
@@ -76,7 +95,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `look_sensitivity` | 150 | Head turn in millidegrees per pixel |
 | `look_invert_y` | 0 | 1 inverts the pitch |
 | `move_speed` | 500 | Head movement in mm/s |
-| `look_left_ctrl` | 1 | 0 makes Left Ctrl an ordinary key (only Right Ctrl and Mouse Back look) |
+| `look_left_ctrl` | 0 | 1 makes Left Ctrl a look key too, while the game has the focus |
 | `gaze_enabled` | 1 | 0 reports no eye tracker |
 | `gaze_rate` | 200 | Eye tracker rate in Hz |
 | `gaze_latency` | 0 | Gaze latency in ms |
@@ -94,6 +113,9 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `magnifier` | 0 | 0 off, otherwise the zoom (2 to 8) |
 | `magnifier_at_edge` | 0 | 1 magnifies the point of the inset's edge nearest the cursor |
 | `gaze_reticle` | 1 | Show the gaze reticle |
+| `perf_hud` | 0 | Show the performance HUD |
+| `capture_folder` | `Pictures\PhantomHMD` | Where captures go |
+| `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets

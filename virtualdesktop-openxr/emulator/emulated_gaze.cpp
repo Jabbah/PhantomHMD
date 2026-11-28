@@ -394,6 +394,12 @@ namespace phantomhmd {
         return true;
     }
 
+    bool EmulatedGaze::GetRawGaze(XrVector2f& angles) const {
+        std::unique_lock lock(m_mutex);
+        angles = {m_lastRawX, m_lastRawY};
+        return m_running && m_lastRawValid;
+    }
+
     void EmulatedGaze::OnCommand(GazeCommand command) {
         const char* what = "";
         {

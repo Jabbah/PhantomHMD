@@ -35,6 +35,7 @@
 // - The inspection overlays that belong to the viewer (gaze reticle, magnifier; see inspection.h) are drawn over the
 //   mirror image there too, so they update with the app's frames. The reticle therefore shows the gaze as it was when
 //   the frame was presented, next to the inset that frame used.
+// - So is the performance HUD (perf_hud.h), whose bitmap the window thread redraws with the title, 4 times a second.
 
 #include "pch.h"
 
@@ -62,6 +63,10 @@ namespace virtualdesktop_openxr {
         constexpr wchar_t k_viewerClassName[] = L"PhantomHMDViewerWindow";
         // Window menu item that opens the settings panel (system command IDs must be below 0xF000, low 4 bits clear).
         constexpr UINT k_settingsPanelCommand = 0x0010;
+        constexpr UINT k_captureCommand = 0x0020;
+        constexpr UINT k_perfHudCommand = 0x0030;
+        // Frames in the HUD's graph.
+        constexpr size_t k_hudGraphFrames = 240;
         constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
         constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         constexpr UINT_PTR k_titleTimerId = 1;
@@ -213,6 +218,7 @@ namespace virtualdesktop_openxr {
             float loupeSource[4];
             float loupeMark[4];
             float scale[4];
+            float hud[4];
         };
 
         // Maps between an eye pane of the viewer (client pixels) and tangent space in that eye's FOV, as OVRNull draws
@@ -336,6 +342,8 @@ namespace virtualdesktop_openxr {
             if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(menu, MF_STRING, k_settingsPanelCommand, L"Settings panel\tP while looking");
+                AppendMenuW(menu, MF_STRING, k_captureCommand, L"Capture\tX while looking");
+                AppendMenuW(menu, MF_STRING, k_perfHudCommand, L"Performance HUD\tH while looking");
             }
 
             // Show without taking focus from the app.
@@ -453,6 +461,9 @@ namespace virtualdesktop_openxr {
         if (SUCCEEDED(m_mirrorWindowSwapchain->GetBuffer(0, IID_PPV_ARGS(backBuffer.ReleaseAndGetAddressOf())))) {
             m_ovrSubmissionContext->CopyResource(backBuffer.Get(), m_mirrorTexture.Get());
             drawViewerOverlays(backBuffer.Get(), width, height);
+            if (m_captureThisFrame) {
+                captureViewerImage(backBuffer.Get(), width, height);
+            }
             // DO_NOT_WAIT: if the desktop compositor is behind (eg: 60 Hz desktop, 90 Hz app), drop this frame rather
             // than blocking the app's frame loop.
             m_mirrorWindowSwapchain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
@@ -574,6 +585,58 @@ namespace virtualdesktop_openxr {
             }
         }
 
+        // Performance HUD (and its warnings), in the top left corner.
+        ID3D11ShaderResourceView* hudBitmap = nullptr;
+        {
+            std::vector<uint32_t> pixels;
+            uint32_t hudWidth = 0, hudHeight = 0;
+            if (m_perfHud.GetBitmap(m_hudVersion, pixels, hudWidth, hudHeight)) {
+                if (hudWidth && hudHeight && (!m_hudTexture || hudWidth != m_hudWidth || hudHeight != m_hudHeight)) {
+                    D3D11_TEXTURE2D_DESC desc{};
+                    desc.Width = hudWidth;
+                    desc.Height = hudHeight;
+                    desc.MipLevels = 1;
+                    desc.ArraySize = 1;
+                    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                    desc.SampleDesc.Count = 1;
+                    desc.Usage = D3D11_USAGE_DYNAMIC;
+                    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                    m_hudSRV.Reset();
+                    m_hudTexture.Reset();
+                    if (SUCCEEDED(m_ovrSubmissionDevice->CreateTexture2D(
+                            &desc, nullptr, m_hudTexture.ReleaseAndGetAddressOf()))) {
+                        setDebugName(m_hudTexture.Get(), "Performance HUD Texture");
+                        CHECK_HRCMD(m_ovrSubmissionDevice->CreateShaderResourceView(
+                            m_hudTexture.Get(), nullptr, m_hudSRV.ReleaseAndGetAddressOf()));
+                    }
+                }
+                m_hudWidth = hudWidth;
+                m_hudHeight = hudHeight;
+                D3D11_MAPPED_SUBRESOURCE mapped;
+                if (m_hudTexture && hudWidth && hudHeight &&
+                    SUCCEEDED(m_ovrSubmissionContext->Map(m_hudTexture.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+                    for (uint32_t y = 0; y < hudHeight; y++) {
+                        memcpy(static_cast<uint8_t*>(mapped.pData) + (size_t)y * mapped.RowPitch,
+                               pixels.data() + (size_t)y * hudWidth,
+                               hudWidth * sizeof(uint32_t));
+                    }
+                    m_ovrSubmissionContext->Unmap(m_hudTexture.Get(), 0);
+                }
+            }
+            if (m_hudSRV && m_hudWidth && m_hudHeight) {
+                const float margin = std::round(8.f * dpiScale);
+                constants.hud[0] = margin;
+                constants.hud[1] = margin;
+                constants.hud[2] = (float)std::min<UINT>(m_hudWidth, width > margin ? (UINT)(width - margin) : 0);
+                constants.hud[3] = (float)std::min<UINT>(m_hudHeight, height > margin ? (UINT)(height - margin) : 0);
+                hudBitmap = m_hudSRV.Get();
+                if (constants.hud[2] > 0 && constants.hud[3] > 0) {
+                    anything = true;
+                }
+            }
+        }
+
         if (!anything) {
             return;
         }
@@ -606,6 +669,7 @@ namespace virtualdesktop_openxr {
         context->PSSetShader(m_viewerOverlayPS.Get(), nullptr, 0);
         context->PSSetConstantBuffers(0, 1, m_viewerOverlayConstants.GetAddressOf());
         context->PSSetShaderResources(0, 1, &loupeSource);
+        context->PSSetShaderResources(1, 1, &hudBitmap);
         context->RSSetState(nullptr);
         context->OMSetBlendState(m_viewerOverlayBlend.Get(), nullptr, 0xffffffff);
         context->OMSetDepthStencilState(nullptr, 0);
@@ -618,8 +682,8 @@ namespace virtualdesktop_openxr {
         context->Draw(3, 0);
 
         // Unbind everything, to avoid D3D validation errors.
-        ID3D11ShaderResourceView* const nullSRV[] = {nullptr};
-        context->PSSetShaderResources(0, 1, nullSRV);
+        ID3D11ShaderResourceView* const nullSRV[] = {nullptr, nullptr};
+        context->PSSetShaderResources(0, 2, nullSRV);
         ID3D11Buffer* const nullCBV[] = {nullptr};
         context->PSSetConstantBuffers(0, 1, nullCBV);
         context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -668,6 +732,16 @@ namespace virtualdesktop_openxr {
                 m_settingsPanel.Toggle();
                 return 0;
             }
+            if ((wParam & 0xFFF0) == k_captureCommand) {
+                m_capture.Request();
+                return 0;
+            }
+            if ((wParam & 0xFFF0) == k_perfHudCommand) {
+                m_perfHud.Toggle();
+                m_perfHud.Store();
+                phantomhmd::Settings::Get().Save();
+                return 0;
+            }
             break;
 
         case WM_TIMER:
@@ -687,6 +761,20 @@ namespace virtualdesktop_openxr {
                 if (title != current) {
                     SetWindowTextA(hwnd, title.c_str());
                 }
+
+                // The performance HUD's bitmap (just the warnings and the capture status while it is off).
+                const bool full = m_perfHud.IsEnabled();
+                std::vector<float> intervals;
+                std::vector<bool> missed;
+                if (full) {
+                    m_frameStats.GetRecentIntervals(k_hudGraphFrames, intervals, missed);
+                }
+                const float refreshRate = m_frameStats.GetSummary().refreshRate;
+                m_perfHud.Render(getPerfHudLines(full),
+                                 intervals,
+                                 missed,
+                                 refreshRate > 0 ? 1000.f / refreshRate : 0.f,
+                                 std::max(1.f, GetDpiForWindow(hwnd) / 96.f));
             }
             return 0;
 

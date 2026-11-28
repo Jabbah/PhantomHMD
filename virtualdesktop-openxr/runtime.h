@@ -30,8 +30,11 @@
 #include "BodyState.h"
 #include <hand_simulation.h>
 #include "trackers.h"
+#include "emulator/capture.h"
+#include "emulator/frame_stats.h"
 #include "emulator/head_input.h"
 #include "emulator/inspection.h"
+#include "emulator/perf_hud.h"
 #include "emulator/presets.h"
 #include "emulator/settings.h"
 #include "emulator/settings_panel.h"
@@ -671,6 +674,15 @@ namespace virtualdesktop_openxr {
         void logLocateViewsCall(XrViewConfigurationType type, uint32_t capacity, bool foveated) const;
         // Inspection overlays drawn over the viewer's image (emulator/viewer_window.cpp).
         void drawViewerOverlays(ID3D11Texture2D* backBuffer, UINT width, UINT height);
+        // Performance HUD and capture (emulator/capture_frame.cpp).
+        void detectApiLayers();
+        // For the first projection layer of a frame: its pixel counts, and a capture's views.
+        void onProjectionLayerSubmitted(const XrCompositionLayerProjection& proj);
+        void captureViewerImage(ID3D11Texture2D* backBuffer, UINT width, UINT height);
+        void finishCapture();
+        std::string buildCaptureMetadata();
+        // The performance HUD's text (viewer window thread).
+        std::vector<phantomhmd::HudLine> getPerfHudLines(bool full) const;
 #endif
 
         // visibility_mask.cpp
@@ -860,6 +872,38 @@ namespace virtualdesktop_openxr {
         ComPtr<ID3D11BlendState> m_viewerOverlayBlend;
         ComPtr<ID3D11Texture2D> m_mirrorCopy;
         ComPtr<ID3D11ShaderResourceView> m_mirrorSRV;
+
+        // Performance HUD and capture (emulator/frame_stats.h, perf_hud.h, capture.h).
+        phantomhmd::FrameStats m_frameStats;
+        phantomhmd::PerfHud m_perfHud;
+        phantomhmd::Capture m_capture;
+        // The HUD bitmap's texture in the viewer.
+        ComPtr<ID3D11Texture2D> m_hudTexture;
+        ComPtr<ID3D11ShaderResourceView> m_hudSRV;
+        uint64_t m_hudVersion{0};
+        uint32_t m_hudWidth{0}, m_hudHeight{0};
+        // The OpenXR API layers loaded in the process (module names), found when the session is created.
+        std::vector<std::string> m_apiLayers;
+        // Whether one of them is known to intercept quad views (OpenXR Toolkit, Quad-Views-Foveated).
+        std::string m_apiLayerWarning;
+        // XrApplicationInfo.
+        std::string m_engineName;
+        uint32_t m_applicationVersion{0};
+        uint32_t m_engineVersion{0};
+        // The capture being taken this frame (frame thread).
+        bool m_captureThisFrame{false};
+        struct CapturedView {
+            uint32_t index;
+            XrCompositionLayerProjectionView view;
+            XrPosef poseInOrigin;
+            Swapchain* swapchain;
+            std::string file;
+        };
+        std::vector<CapturedView> m_capturedViews;
+        std::string m_capturedComposite[xr::StereoView::Count];
+        std::string m_capturedViewer;
+        XrSpace m_capturedLayerSpace{XR_NULL_HANDLE};
+        XrTime m_capturedDisplayTime{0};
 #endif
         ovrMirrorTexture m_ovrMirrorSwapChain{nullptr};
         ComPtr<ID3D11Texture2D> m_mirrorTexture;

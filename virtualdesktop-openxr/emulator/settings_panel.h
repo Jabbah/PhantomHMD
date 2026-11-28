@@ -33,9 +33,11 @@
 
 #ifdef PHANTOM_HMD
 
+#include "capture.h"
 #include "emulated_gaze.h"
 #include "head_input.h"
 #include "inspection.h"
+#include "perf_hud.h"
 #include "presets.h"
 
 namespace phantomhmd {
@@ -50,6 +52,8 @@ namespace phantomhmd {
             EmulatedGaze* gaze{nullptr};
             HeadInput* head{nullptr};
             Inspection* inspection{nullptr};
+            PerfHud* perfHud{nullptr};
+            Capture* capture{nullptr};
             // A one-line description of the session's view configuration.
             std::function<std::string()> describeSession;
         };
@@ -76,6 +80,7 @@ namespace phantomhmd {
         void DrawGaze();
         void DrawHead();
         void DrawInspection();
+        void DrawPerformance();
         void ApplyDpi(float scale);
         void SetVisible(bool visible);
         void SavePlacement();
