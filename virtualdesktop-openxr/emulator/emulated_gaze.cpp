@@ -163,8 +163,6 @@ namespace phantomhmd {
             m_saccadeRange / k_degrees,
             m_fixationSeconds * 1000.f,
             m_dropoutDuration * 1000.f);
-        Log("Emulated gaze: while looking, G cycles the source, K restarts the pattern or script, L toggles gaze "
-            "loss, C holds the gaze, T cycles the latency, N the noise, B toggles random dropouts\n");
         LogState("start");
     }
 

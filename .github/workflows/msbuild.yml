@@ -1,106 +1,63 @@
-name: MSBuild
+name: Build
+
+# Builds PhantomHMD (Release x64) and the release zip on every push and pull request to main. A tag v<version> (eg:
+# v1.2.0) also creates a draft GitHub release with the zip, to check and publish by hand.
 
 on:
   push:
     branches:
     - main
-    - release/*
     tags:
-    - '[0-9]+.[0-9]+.[0-9]+'
+    - 'v*'
   pull_request:
     branches:
     - main
-    - release/*
   workflow_dispatch:
 
-env:
-  SOLUTION_FILE_PATH: VirtualDesktop-OpenXR.sln
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: windows-latest
-    environment: build-and-sign
+    runs-on: windows-2022
 
     steps:
-    - name: Checkout project
-      uses: actions/checkout@v2
-    
-    - name: Checkout submodules
-      working-directory: ${{env.GITHUB_WORKSPACE}}
-      run: git submodule update --init
-
-    - name: Setup DevEnv
-      uses: seanmiddleditch/gha-setup-vsdevenv@v4
-
-    - name: Setup Python
-      uses: actions/setup-python@v2.3.1
+    - name: Checkout
+      uses: actions/checkout@v4
       with:
-        python-version: 3.8
+        submodules: true
 
-    - name: Restore NuGet packages
-      working-directory: ${{env.GITHUB_WORKSPACE}}
-      run: nuget restore ${{env.SOLUTION_FILE_PATH}}
-
-    - name: Build
-    #  env:
-    #    PFX_PASSWORD: ${{ secrets.PFX_PASSWORD }}
-    #    PFX_NAME: "comodo"
-      working-directory: ${{env.GITHUB_WORKSPACE}}
+    - name: Build and package
+      shell: pwsh
       run: |
-        # Need to build vdproj. We must invoke this tool from inside its own folder.
-        $DisableOutOfProcBuild=$(vswhere -latest -find  **\DisableOutOfProcBuild.exe)
-        Push-Location $(Split-Path $DisableOutOfProcBuild)
-        & $DisableOutOfProcBuild
-        Pop-Location
-        
-        # Standalone version (with installer).
-        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "Release|Win32"
-        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "Release|x64"
+        if ($env:GITHUB_REF_TYPE -eq 'tag') {
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+        } else {
+          $info = @{}
+          foreach ($line in Get-Content version.info) { if ($line -match '^(\w+)=(\S+)') { $info[$Matches[1]] = $Matches[2] } }
+          $version = "$($info.major).$($info.minor).$($info.patch)-$($env:GITHUB_SHA.Substring(0, 7))"
+        }
+        ./scripts/Build-Release.ps1 -Version $version
+        "VERSION=$version" >> $env:GITHUB_ENV
 
-        # Virtual Desktop bundle.
-        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "ReleaseBundle|Win32"
-        devenv.com ${{env.SOLUTION_FILE_PATH}} /Build "ReleaseBundle|x64"
-        copy bin/Win32/ReleaseBundle/virtualdesktop-openxr-32.dll bin/x64/ReleaseBundle/
-        copy bin/Win32/ReleaseBundle/virtualdesktop-openxr-32.json bin/x64/ReleaseBundle/
-        copy scripts/VirtualDesktopOpenXR.wprp bin/x64/ReleaseBundle/
-        copy scripts/Capture-ETL.bat bin/x64/ReleaseBundle/
-        copy LICENSE bin/x64/ReleaseBundle/
-        copy THIRD_PARTY bin/x64/ReleaseBundle/
-
-    #- name: Signing
-    #  env:
-    #    PFX_PASSWORD: ${{ secrets.PFX_PASSWORD }}
-    #    PFX_NAME: "comodo"
-    #  working-directory: ${{env.GITHUB_WORKSPACE}}
-    #  run: |
-    #    $pfxName = if ($env:PFX_NAME) { $env:PFX_NAME } else { "selfsigncert" };
-    #    installer/signtool.exe sign /d "VirtualDesktop-OpenXR" /du "https://github.com/mbucchia/VirtualDesktop-OpenXR" /f installer/$pfxName.pfx /p "$env:PFX_PASSWORD" /v installer/output/VirtualDesktopXR.msi
-
-    - name: Publish
+    - name: Upload the zip
       uses: actions/upload-artifact@v4
       with:
-        name: Setup
-        path: |
-          installer/output/VirtualDesktopXR.msi
+        name: PhantomHMD-${{ env.VERSION }}
+        path: dist/PhantomHMD-${{ env.VERSION }}.zip
 
-    - name: Publish
+    - name: Upload the symbols
       uses: actions/upload-artifact@v4
       with:
-        name: Bundle
+        name: PhantomHMD-${{ env.VERSION }}-symbols
         path: |
-          bin/x64/ReleaseBundle/virtualdesktop-openxr.dll
-          bin/x64/ReleaseBundle/virtualdesktop-openxr.json
-          bin/x64/ReleaseBundle/virtualdesktop-openxr-32.dll
-          bin/x64/ReleaseBundle/virtualdesktop-openxr-32.json
-          bin/x64/ReleaseBundle/VirtualDesktopOpenXR.wprp
-          bin/x64/ReleaseBundle/Capture-ETL.bat
-          bin/x64/ReleaseBundle/LICENSE
-          bin/x64/ReleaseBundle/THIRD_PARTY
+          bin/x64/Release/phantomhmd-openxr.pdb
+          bin/x64/Release/LibOVRRT64_1.pdb
 
-    - name: Publish Symbols
-      uses: actions/upload-artifact@v4
-      with:
-        name: Symbols
-        path: |
-          bin/Win32/Release/virtualdesktop-openxr-32.pdb
-          bin/x64/Release/virtualdesktop-openxr.pdb
+    - name: Draft a release
+      if: github.ref_type == 'tag'
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create $env:GITHUB_REF_NAME "dist/PhantomHMD-$env:VERSION.zip" --draft --title "PhantomHMD $env:VERSION" --generate-notes
