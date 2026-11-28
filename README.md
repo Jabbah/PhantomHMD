@@ -42,7 +42,8 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
 | While looking: **R** | Recentre (also Numpad 5) |
 | While looking: **O** | Show/hide the outline of the quad-views inset |
-| While looking: **G** | Gaze source: cursor → random saccades → saccade pattern |
+| While looking: **G** | Gaze source: cursor → random saccades → saccade pattern → script |
+| While looking: **K** | Restart the saccade pattern or the gaze script from its first point (and reseed the noise and dropouts) |
 | While looking: **L** | Gaze lost on/off (the app gets no gaze; the inset goes back to the centre) |
 | While looking: **C** | Hold the gaze where it is on/off (no saccades, latency, noise or dropouts while held) |
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
@@ -56,6 +57,27 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
 
 **Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. A held gaze (C, or the magnifier) stays where it was until released; lock to the centre is in the settings panel. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
+
+**Gaze scripts:** with the *script* source, the gaze replays a file of points and timings, the same way every time, so runs can be compared (captures, frame timings, settings). Scripts are `.json` files in `%LOCALAPPDATA%\PhantomHMD\gaze_scripts` (pick one in the settings panel; `example.json` is written there the first time):
+
+```json
+{
+  "loop": true,
+  "points": [
+    {"x": 0, "y": 0, "fixation_ms": 1000},
+    {"x": -25, "y": 0, "fixation_ms": 500},
+    {"x": 15, "y": 10, "fixation_ms": 300, "saccade_ms": 0},
+    {"x": 0, "y": 0, "fixation_ms": 150, "lost": true}
+  ]
+}
+```
+
+- `x` is degrees to the right and `y` degrees up from the centre of the view. `fixation_ms` is how long the gaze stays on the point.
+- `saccade_ms` (optional) is how long the saccade to the point takes. Left out, it follows the main sequence (21 ms + 2.2 ms per degree, with a minimum-jerk profile, like the generated saccades); 0 jumps.
+- `lost` (optional) loses the gaze while it is on the point (eg: a blink).
+- `loop` (default true) starts again after the last point; otherwise the gaze stays on the last point.
+
+The gaze starts on the first point when the session starts, when the script is picked, and with K (or *Restart* in the panel), so press K at the moment the run should start. The script keeps its own clock: holding the gaze (C, the magnifier) pauses what the app sees, not the script. The panel shows the current point and pass, and captures record them in `metadata.json`. For noise, dropouts and random saccades that repeat too, set a seed (`gaze_seed`).
 
 **Inspection:** tools for finding where a quad views app renders its inner (focus) views differently from its outer (context) views. They are drawn in the viewer only; the app never sees them.
 - *Tint* colours the inset, so its area shows even where it blends in.
@@ -83,7 +105,7 @@ The images are copied on the GPU in the frame the capture is taken and written b
 
 Caveats: PhantomHMD can't measure the app's GPU time. The "app GPU" figure is the GPU time between markers at `xrBeginFrame` and `xrEndFrame` on the app's queue, which can include idle time and miss work submitted elsewhere; use PresentMon or the game's own counters for real GPU timings. There is no video encoder and no headset compositor, so frame rates are higher than on a real headset. A GPU time that reads n/a was under a microsecond or not available.
 
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR.
 
 ## Settings
 
@@ -103,9 +125,11 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `gaze_dropout_rate` | 0 | Random dropouts per minute (B uses 6 when this is 0) |
 | `gaze_dropout_duration` | 250 | Length of a dropout in ms |
 | `gaze_outside` | 0 | Cursor outside the eye panes: 0 holds the gaze, 1 centres it, 2 loses it |
-| `gaze_source` | 0 | 0 cursor, 1 random saccades, 2 saccade pattern |
+| `gaze_source` | 0 | 0 cursor, 1 random saccades, 2 saccade pattern, 3 script |
 | `gaze_saccade_range` | 20 | Saccade targets within ± this many degrees |
 | `gaze_fixation` | 400 | Mean fixation time between saccades in ms |
+| `gaze_script` | `example.json` | The gaze script: a file name in `gaze_scripts`, or an absolute path |
+| `gaze_seed` | 0 | Seed for the noise, dropouts and random saccades (they repeat from each restart); 0 is different every time |
 | `inset_outline` | 1 | Outline the quad-views inset in the viewer |
 | `inset_view` | 0 | 0 normal, 1 tint, 2 flicker, 3 difference |
 | `inset_flicker_hz` | 2 | Flicker cycles per second |

@@ -75,6 +75,7 @@ namespace phantomhmd {
         constexpr DWORD k_scanV = 0x2F;
         constexpr DWORD k_scanX = 0x2D;
         constexpr DWORD k_scanH = 0x23;
+        constexpr DWORD k_scanK = 0x25;
 
         float GetSetting(const char* name, float defaultValue) {
             return Settings::Get().GetNumber(name, defaultValue);
@@ -457,6 +458,9 @@ namespace phantomhmd {
         case k_scanB:
             letterKey = GazeDropoutsKey;
             break;
+        case k_scanK:
+            letterKey = GazeRestartKey;
+            break;
         }
         if (letterKey >= 0) {
             // Whoever got the press keeps the key (including auto-repeat) until it is released.
@@ -510,7 +514,8 @@ namespace phantomhmd {
                                                                    GazeCommand::ToggleHold,
                                                                    GazeCommand::CycleLatency,
                                                                    GazeCommand::CycleNoise,
-                                                                   GazeCommand::ToggleDropouts};
+                                                                   GazeCommand::ToggleDropouts,
+                                                                   GazeCommand::Restart};
                         static_assert(std::size(commands) == LetterKeyCount - GazeSourceKey);
                         m_gazeCommandHandler(commands[letterKey - GazeSourceKey]);
                     }

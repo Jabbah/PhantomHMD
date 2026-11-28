@@ -54,6 +54,14 @@ $env:DISABLE_XR_APILAYER_MBUCCHIA_toolkit = '1'
 $env:XR_APILAYER_JABBAH_PERFMON_DISABLE = '1'
 $env:DISABLE_OpenXRObsMirror = '1'
 $env:DISABLE_XR_APILAYER_VIRTUALDESKTOP_OCULUS_COMPATIBILITY = '1'
+# The hotkeys save their changes to settings.json: it is restored afterwards.
+$settingsFile = Join-Path $env:LOCALAPPDATA 'PhantomHMD\settings.json'
+$originalSettings = if (Test-Path $settingsFile) { [IO.File]::ReadAllText($settingsFile) } else { $null }
+function Restore-Settings {
+    if ($null -ne $originalSettings) { [IO.File]::WriteAllText($settingsFile, $originalSettings) }
+    else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }
+}
+try {
 $p = Start-Process $exe -ArgumentList @('--seconds', 36, '--no-layers') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
 $start = Get-Date
 function Stamp([string]$what) { '{0,5:F1}s  {1}' -f ((Get-Date) - $start).TotalSeconds, $what }
@@ -99,7 +107,10 @@ Send-GazeKey 'M';         Stamp 'M: magnifier 2x (expect the gaze held at 25.2, 
 Move-ToPane 0 0.5 0.5;    Stamp 'cursor: left pane centre (expect still 25.2, 17.4)'; Start-Sleep -Seconds 2
 Send-GazeKey 'M'; Send-GazeKey 'M'; Send-GazeKey 'M'; Stamp 'M x3: magnifier off (expect 0, 0)'; Start-Sleep -Seconds 1
 Send-GazeKey 'G';         Stamp 'G: random saccades (expect a new gaze every second or so)'; Start-Sleep -Seconds 3
-Send-GazeKey 'G'; Send-GazeKey 'G'; Stamp 'G x2: back to the cursor'
+Send-GazeKey 'G'; Send-GazeKey 'G'; Send-GazeKey 'G'; Stamp 'G x3: back to the cursor (via pattern and script)'
 $p.WaitForExit(40000) | Out-Null
+} finally {
+    Restore-Settings
+}
 ''
 Get-Content $log | Where-Object { $_ -match '^t=|view [23]|gaze' }

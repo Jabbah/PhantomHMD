@@ -410,10 +410,10 @@ namespace phantomhmd {
                 "  O inset outline, P this panel\n"
                 "  I inset view, M magnifier (holds the gaze), V gaze reticle\n"
                 "  X capture, H performance HUD\n"
-                "  G gaze source, L gaze lost, C hold the gaze\n"
+                "  G gaze source, K restart the pattern or script, L gaze lost, C hold the gaze\n"
                 "  T latency, N noise, B random dropouts\n"
                 "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
-                "Hotkey changes are not saved; changes made here are.");
+                "Changes made here and with the hotkeys are saved.");
         }
 
         ImGui::Spacing();
@@ -551,7 +551,8 @@ namespace phantomhmd {
         bool changed = false;
         bool liveChanged = false;
 
-        static const char* const sources[] = {"Cursor over the viewer", "Random saccades", "Saccade pattern"};
+        static const char* const sources[] = {
+            "Cursor over the viewer", "Random saccades", "Saccade pattern", "Script"};
         int source = (int)config.source;
         if (ImGui::Combo("Source", &source, sources, (int)std::size(sources))) {
             config.source = (uint32_t)source;
@@ -565,6 +566,41 @@ namespace phantomhmd {
                 changed = true;
             }
             HelpMarker("What the gaze does when the cursor leaves the viewer's eye panes.");
+        } else if (config.source == 3) {
+            if (ImGui::BeginCombo("Script", config.script.c_str())) {
+                // Listed when the combo opens, so new files show up.
+                for (const auto& name : ListGazeScripts()) {
+                    if (ImGui::Selectable(name.c_str(), name == config.script)) {
+                        config.script = name;
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            HelpMarker("Gaze scripts are .json files in the scripts folder (see example.json): points with x and y in "
+                       "degrees, fixation_ms, and optionally saccade_ms and lost. The script replays the same way every "
+                       "time it restarts: when the session starts, when it is picked, and with Restart (K).");
+            if (ImGui::Button("Restart")) {
+                gaze->OnCommand(GazeCommand::Restart);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Open scripts folder")) {
+                ShellExecuteW(nullptr, L"open", GetGazeScriptsFolder().c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
+            }
+            const GazeScriptStatus script = gaze->GetScriptStatus();
+            if (!script.loaded) {
+                ImGui::TextColored(ImVec4(1.f, 0.5f, 0.3f, 1.f), "%s", script.error.c_str());
+            } else if (script.finished) {
+                ImGui::TextDisabled("%u points, finished (%.1f s)", script.points, script.seconds);
+            } else {
+                ImGui::TextDisabled("Point %u of %u, pass %u%s, %.1f s (%.1f s per pass)",
+                                    script.point + 1,
+                                    script.points,
+                                    script.pass + 1,
+                                    script.loop ? "" : " (no loop)",
+                                    script.seconds,
+                                    script.passSeconds);
+            }
         } else {
             changed |= ImGui::SliderFloat("Saccade range", &config.saccadeRangeDegrees, 1.f, 60.f, "+/- %.0f deg");
             changed |= ImGui::SliderFloat("Fixation", &config.fixationMs, 50.f, 3000.f, "%.0f ms");
@@ -581,6 +617,13 @@ namespace phantomhmd {
         HelpMarker("Standard deviation, per axis.");
         changed |= ImGui::SliderFloat("Dropouts", &config.dropoutRatePerMinute, 0.f, 120.f, "%.0f / min");
         changed |= ImGui::SliderFloat("Dropout length", &config.dropoutDurationMs, 10.f, 2000.f, "%.0f ms");
+        int seed = (int)std::min(config.seed, 1000u);
+        if (ImGui::SliderInt("Random seed", &seed, 0, 1000, seed == 0 ? "0 (different every run)" : "%d")) {
+            config.seed = (uint32_t)seed;
+            changed = true;
+        }
+        HelpMarker("With a seed, the noise, the dropouts and the random saccades repeat the same way each time the "
+                   "source restarts (session start, K). Changing it restarts the source.");
 
         liveChanged |= ImGui::Checkbox("Hold", &config.hold);
         ImGui::SameLine();

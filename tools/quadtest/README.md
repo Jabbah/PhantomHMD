@@ -54,6 +54,7 @@ tools\quadtest\bin\quadtest.exe
 Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run:
 - `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, hold, noise, saccades) and the magnifier key (which holds the gaze), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
+- `Test-GazeScript.ps1`: runs a gaze script twice with the same seed and compares when the inset arrives at each point (they should match to within a frame), then checks `example.json` and a missing script. No input is sent.
 
 `Test-Inspection.ps1 [-Cases 'tint','diff-all'] [-Seconds 5]` checks PhantomHMD's inspection overlays: it runs quadtest once per case (normal, tint, difference with and without mismatches, flicker, the magnifier at the cursor and at the inset edge, the reticle, the magnifier in stereo), with the overlay selected through `settings.json` (restored afterwards), and saves a capture of the viewer per case to `bin\inspect-<case>.png`. It moves the cursor, so leave the mouse alone while it runs.
 

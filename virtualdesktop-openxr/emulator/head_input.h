@@ -142,6 +142,7 @@ namespace phantomhmd {
             GazeLatencyKey,
             GazeNoiseKey,
             GazeDropoutsKey,
+            GazeRestartKey,
             LetterKeyCount
         };
 
