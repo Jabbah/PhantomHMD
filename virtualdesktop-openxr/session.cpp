@@ -168,8 +168,11 @@ namespace virtualdesktop_openxr {
             if (m_eyeTrackingType == EyeTracking::Emulated) {
                 const float eyeYaw[] = {getEyeYawAngle(xr::StereoView::Left), getEyeYawAngle(xr::StereoView::Right)};
                 m_emulatedGaze.Start(m_cachedEyeFov, eyeYaw, [this] { return m_headInput.IsLooking(); });
-                m_headInput.SetGazeCommandHandler(
-                    [this](phantomhmd::GazeCommand command) { m_emulatedGaze.OnCommand(command); });
+                m_headInput.SetGazeCommandHandler([this](phantomhmd::GazeCommand command) {
+                    m_emulatedGaze.OnCommand(command);
+                    m_emulatedGaze.GetConfig().Store();
+                    phantomhmd::Settings::Get().Save();
+                });
             } else {
                 m_headInput.SetGazeCommandHandler({});
             }
@@ -183,6 +186,8 @@ namespace virtualdesktop_openxr {
                     m_capture.Request();
                 } else {
                     m_perfHud.Toggle();
+                    m_perfHud.Store();
+                    phantomhmd::Settings::Get().Save();
                 }
             });
             // The magnifier holds the gaze, so the inset stays put while the cursor moves the loupe.
@@ -192,8 +197,11 @@ namespace virtualdesktop_openxr {
                 m_inspection.SetMagnifierHandler({});
             }
             m_inspection.Start();
-            m_headInput.SetInspectionCommandHandler(
-                [this](phantomhmd::InspectionCommand command) { m_inspection.OnCommand(command); });
+            m_headInput.SetInspectionCommandHandler([this](phantomhmd::InspectionCommand command) {
+                m_inspection.OnCommand(command);
+                m_inspection.GetConfig().Store();
+                phantomhmd::Settings::Get().Save();
+            });
             m_headInput.Start();
 
             phantomhmd::SettingsPanel::Host panelHost;

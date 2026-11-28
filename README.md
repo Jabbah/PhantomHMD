@@ -38,7 +38,7 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 
 | Key | Action |
 |---|---|
-| Hold **Right Ctrl**, **Left Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). Left Ctrl only works while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it; turn it off with `look_left_ctrl` if the game needs Left Ctrl |
+| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). With `look_left_ctrl` (or *Left Ctrl looks too* in the panel), Left Ctrl looks too, but only while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it |
 | While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
 | While looking: **R** | Recentre (also Numpad 5) |
 | While looking: **O** | Show/hide the outline of the quad-views inset |
@@ -95,7 +95,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `look_sensitivity` | 150 | Head turn in millidegrees per pixel |
 | `look_invert_y` | 0 | 1 inverts the pitch |
 | `move_speed` | 500 | Head movement in mm/s |
-| `look_left_ctrl` | 1 | 0 makes Left Ctrl an ordinary key (only Right Ctrl and Mouse Back look) |
+| `look_left_ctrl` | 0 | 1 makes Left Ctrl a look key too, while the game has the focus |
 | `gaze_enabled` | 1 | 0 reports no eye tracker |
 | `gaze_rate` | 200 | Eye tracker rate in Hz |
 | `gaze_latency` | 0 | Gaze latency in ms |

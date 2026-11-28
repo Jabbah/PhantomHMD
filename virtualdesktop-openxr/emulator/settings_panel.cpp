@@ -404,8 +404,8 @@ namespace phantomhmd {
         }
         if (ImGui::CollapsingHeader("Hotkeys")) {
             ImGui::TextWrapped(
-                "Hold Right Ctrl, Left Ctrl (when the app has the focus) or Mouse Back to look (mouse steers the "
-                "head). While looking:\n"
+                "Hold Right Ctrl or Mouse Back to look (mouse steers the head; Left Ctrl too if \"Left Ctrl looks "
+                "too\" is on). While looking:\n"
                 "  W/S/A/D/E/Q move, R recentre\n"
                 "  O inset outline, P this panel\n"
                 "  I inset view, M magnifier (holds the gaze), V gaze reticle\n"
@@ -624,8 +624,8 @@ namespace phantomhmd {
         }
         changed |= ImGui::Checkbox("Invert look up/down", &config.invertY);
         changed |= ImGui::Checkbox("Left Ctrl looks too", &config.leftCtrlLooks);
-        HelpMarker("Left Ctrl is a look key while the app has the focus (the app then never sees it). Turn this off if "
-                   "the app needs Left Ctrl.");
+        HelpMarker("Left Ctrl is a look key while the app has the focus (the app then never sees it). Off by default: "
+                   "many games use Left Ctrl.");
         float speed = config.moveSpeed / 1000.f;
         if (ImGui::SliderFloat("Move speed", &speed, 0.05f, 5.f, "%.2f m/s")) {
             config.moveSpeed = speed * 1000.f;

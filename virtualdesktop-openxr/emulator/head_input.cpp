@@ -154,7 +154,7 @@ namespace phantomhmd {
         config.invertY = GetSetting("look_invert_y", 0.f) != 0.f;
         config.moveSpeed = std::clamp(GetSetting("move_speed", 500.f), 1.f, 20000.f);
         config.insetOutline = GetSetting("inset_outline", 1.f) != 0.f;
-        config.leftCtrlLooks = GetSetting("look_left_ctrl", 1.f) != 0.f;
+        config.leftCtrlLooks = GetSetting("look_left_ctrl", 0.f) != 0.f;
         return config;
     }
 

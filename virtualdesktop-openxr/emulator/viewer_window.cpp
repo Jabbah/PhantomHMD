@@ -738,6 +738,8 @@ namespace virtualdesktop_openxr {
             }
             if ((wParam & 0xFFF0) == k_perfHudCommand) {
                 m_perfHud.Toggle();
+                m_perfHud.Store();
+                phantomhmd::Settings::Get().Save();
                 return 0;
             }
             break;

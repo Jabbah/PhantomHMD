@@ -134,16 +134,24 @@ namespace virtualdesktop_openxr {
                 }
                 wchar_t path[MAX_PATH]{};
                 GetModuleFileNameW(module, path, (DWORD)std::size(path));
-                const std::string name = xr::wide_to_utf8(std::filesystem::path(path).stem().wstring());
-                m_apiLayers.push_back(name);
+                std::string name = xr::wide_to_utf8(std::filesystem::path(path).stem().wstring());
 
                 std::string lower = name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return (char)std::tolower(c); });
                 if (lower.find("toolkit") != std::string::npos) {
-                    m_apiLayerWarning = "OpenXR Toolkit is loaded: it breaks quad views (disable it for quad views testing)";
+                    // The companion app's per-app "disable" keeps the layer loaded but passes everything through:
+                    // HKCU\SOFTWARE\OpenXR_Toolkit\<application name>, bypass = 1.
+                    if (utils::RegGetDword(HKEY_CURRENT_USER, "SOFTWARE\\OpenXR_Toolkit\\" + m_applicationName, "bypass")
+                            .value_or(0)) {
+                        name += " (bypassed)";
+                    } else {
+                        m_apiLayerWarning =
+                            "OpenXR Toolkit is loaded: it breaks quad views (disable it for quad views testing)";
+                    }
                 } else if (lower.find("quad_views") != std::string::npos || lower.find("quadviews") != std::string::npos) {
                     m_apiLayerWarning = "The Quad-Views-Foveated layer is loaded: it intercepts the quad views extensions";
                 }
+                m_apiLayers.push_back(name);
             }
         }
 
