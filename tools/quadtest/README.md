@@ -66,5 +66,5 @@ These scripts check PhantomHMD's emulated gaze. The first two move the cursor an
 
 ## Notes
 
-- Implicit API layers can change what you see: OpenXR Toolkit hides cylinder layers, and a quad-views layer may add quad views to a stereo runtime. To rule a layer out, set its `disable_environment` variable (for OpenXR Toolkit: `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`).
+- Implicit API layers can change what you see: OpenXR Toolkit hides cylinder layers, and a quad-views layer may add quad views to a stereo runtime. To rule a layer out, set its `disable_environment` variable (for OpenXR Toolkit: `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`; for Quad-Views-Foveated: `DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated=1`). The `Test-*.ps1` scripts turn both off.
 - Every view has its own swapchain, sized from the recommended size, or with `--atlas` one swapchain per pair of views. Array swapchains aren't covered.

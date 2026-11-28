@@ -23,7 +23,7 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: true
 
@@ -41,13 +41,13 @@ jobs:
         "VERSION=$version" >> $env:GITHUB_ENV
 
     - name: Upload the zip
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: PhantomHMD-${{ env.VERSION }}
         path: dist/PhantomHMD-${{ env.VERSION }}.zip
 
     - name: Upload the symbols
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: PhantomHMD-${{ env.VERSION }}-symbols
         path: |

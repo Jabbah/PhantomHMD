@@ -6,4 +6,6 @@ rem It uses the phantomhmd-openxr.json in this folder.
 set "XR_RUNTIME_JSON=%~dp0phantomhmd-openxr.json"
 rem OpenXR Toolkit breaks quad views (it drops the inner views). Remove this line to keep it.
 set "DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1"
+rem Quad-Views-Foveated adds quad views to other runtimes; PhantomHMD has its own, so the layer only gets in the way.
+set "DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated=1"
 start "" /wait %*

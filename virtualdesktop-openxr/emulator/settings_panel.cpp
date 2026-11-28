@@ -47,9 +47,10 @@ namespace phantomhmd {
         constexpr DWORD k_exStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         constexpr UINT WM_PANEL_TOGGLE = WM_APP + 1;
         constexpr UINT WM_PANEL_QUIT = WM_APP + 2;
-        // Logical (96 dpi) size of a new panel.
+        // Logical (96 dpi) size of a new panel. Once the contents are laid out, a new panel's height
+        // fits them (capped to the work area).
         constexpr int k_defaultWidth = 480;
-        constexpr int k_defaultHeight = 760;
+        constexpr int k_defaultHeight = 1100;
         // Saving waits for the edits to settle (eg: while dragging a slider).
         constexpr double k_saveDelaySeconds = 0.5;
         constexpr DWORD k_framePeriodMs = 33;
@@ -279,12 +280,15 @@ namespace phantomhmd {
                     const float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(
                         MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY));
                     const LONG width = (LONG)(k_defaultWidth * scale);
+                    // 16 px margin above and below.
                     const LONG height = std::min((LONG)(k_defaultHeight * scale),
-                                                 monitorInfo.rcWork.bottom - monitorInfo.rcWork.top);
+                                                 monitorInfo.rcWork.bottom - monitorInfo.rcWork.top - 32);
                     rect = {monitorInfo.rcWork.left + 16,
                             monitorInfo.rcWork.top + 16,
                             monitorInfo.rcWork.left + 16 + width,
                             monitorInfo.rcWork.top + 16 + height};
+                    // A couple of frames lets ImGui settle the layout first.
+                    m_fitFrames = 2;
                 }
                 SetWindowPos(hwnd,
                              HWND_TOPMOST,
@@ -323,6 +327,23 @@ namespace phantomhmd {
         settings.SetNumber("panel_right", (float)rect.right);
         settings.SetNumber("panel_bottom", (float)rect.bottom);
         MarkChanged();
+    }
+
+    void SettingsPanel::FitHeightToContents(float contentHeight) {
+        const HWND hwnd = m_hwnd;
+        RECT window{}, client{};
+        if (!hwnd || !GetWindowRect(hwnd, &window) || !GetClientRect(hwnd, &client)) {
+            return;
+        }
+        MONITORINFO monitorInfo{sizeof(monitorInfo)};
+        GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitorInfo);
+        // Title bar and borders, plus the 16 px margin at the bottom of the work area.
+        const LONG frame = (window.bottom - window.top) - client.bottom;
+        const LONG height = std::min((LONG)std::ceil(contentHeight) + frame, monitorInfo.rcWork.bottom - 16 - window.top);
+        if (height > 200 && height != window.bottom - window.top) {
+            // Not saved: until the user moves or resizes it, each new session fits the panel again.
+            SetWindowPos(hwnd, nullptr, 0, 0, window.right - window.left, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
 
     void SettingsPanel::MarkChanged() {
@@ -425,6 +446,10 @@ namespace phantomhmd {
         ImGui::TextDisabled("%s", Settings::Get().GetFilePath().string().c_str());
         if (ImGui::SmallButton("Open settings folder")) {
             ShellExecuteW(nullptr, L"open", Settings::Get().GetFolder().c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
+        }
+
+        if (m_fitFrames > 0 && --m_fitFrames == 0) {
+            FitHeightToContents(ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y);
         }
 
         ImGui::End();

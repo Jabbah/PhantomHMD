@@ -63,6 +63,7 @@ function Set-Settings([string]$captureFolder) {
 
 $env:XR_RUNTIME_JSON = $Runtime
 $env:DISABLE_XR_APILAYER_MBUCCHIA_toolkit = '1'
+$env:DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated = '1'
 $env:XR_APILAYER_JABBAH_PERFMON_DISABLE = '1'
 $env:DISABLE_OpenXRObsMirror = '1'
 $env:DISABLE_XR_APILAYER_VIRTUALDESKTOP_OCULUS_COMPATIBILITY = '1'

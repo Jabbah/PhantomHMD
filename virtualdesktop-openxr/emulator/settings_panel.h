@@ -87,6 +87,7 @@ namespace phantomhmd {
         void ApplyDpi(float scale);
         void SetVisible(bool visible);
         void SavePlacement();
+        void FitHeightToContents(float contentHeight);
         void MarkChanged();
 
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -97,6 +98,8 @@ namespace phantomhmd {
         std::atomic<HWND> m_hwnd{nullptr};
         std::atomic<bool> m_visible{false};
         bool m_placed{false};
+        // Frames left before a new panel (no saved placement) fits its height to the contents; 0 = done.
+        int m_fitFrames{0};
         float m_dpiScale{1.f};
 
         ComPtr<ID3D11Device> m_device;
