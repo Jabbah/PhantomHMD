@@ -45,12 +45,7 @@ namespace virtualdesktop_openxr {
 
     namespace {
 
-        // Until presets exist (Phase 7): pixel density of each view relative to the stereo recommendation, and the
-        // inner FOV as a fraction of the outer FOV's angle on each axis.
-        constexpr float k_outerPixelDensity = 0.5f;
-        constexpr float k_innerPixelDensity = 1.f;
-        constexpr float k_innerFovFraction = 0.5f;
-        constexpr float k_foveatedInnerFovFraction = 0.35f;
+        // The pixel densities and inner FOV fractions come from the headset preset (emulator/presets.h).
 
         // The composited image keeps the inner view's pixel density, within these limits.
         constexpr float k_maxCompositeScale = 4.f;
@@ -123,14 +118,22 @@ namespace virtualdesktop_openxr {
         }
         if (!foveated) {
             // Fixed inset, centred straight ahead.
-            return makeInnerFov(outer, k_innerFovFraction, 0.f, 0.f);
+            return makeInnerFov(outer, m_headsetPreset.innerFovFraction, 0.f, 0.f);
         }
         // Foveated inset: centred on the gaze (the same direction for both eyes, ie: gaze at infinity), or straight
         // ahead without a valid gaze. It keeps the foveated size either way, so the recommended resolution still fits.
+        // The gaze is in view space; a canted eye's view is turned by its yaw.
         return makeInnerFov(outer,
-                            k_foveatedInnerFovFraction,
-                            gazeAngles ? gazeAngles->x : 0.f,
+                            m_headsetPreset.innerFovFractionFoveated,
+                            gazeAngles ? gazeAngles->x - getEyeYawAngle(viewIndex % xr::StereoView::Count) : 0.f,
                             gazeAngles ? gazeAngles->y : 0.f);
+    }
+
+    float OpenXrRuntime::getEyeYawAngle(uint32_t eye) const {
+        // Where the eye's forward (-Z) points, as an angle in view space (to the right is positive, like XrFovf).
+        const OVR::Quatf orientation = m_cachedEyeInfo[eye].HmdToEyePose.Orientation;
+        const OVR::Vector3f forward = orientation.Rotate(OVR::Vector3f(0, 0, -1));
+        return std::atan2(forward.x, -forward.z);
     }
 
     bool OpenXrRuntime::getFoveatedGaze(XrVector2f& gazeAngles) const {
@@ -180,7 +183,7 @@ namespace virtualdesktop_openxr {
         if (!isQuadViewConfiguration(type)) {
             return 1.f;
         }
-        return viewIndex < xr::StereoView::Count ? k_outerPixelDensity : k_innerPixelDensity;
+        return viewIndex < xr::StereoView::Count ? m_headsetPreset.outerDensity : m_headsetPreset.innerDensity;
     }
 
     bool OpenXrRuntime::isFoveatedRenderingActive(const void* next) const {

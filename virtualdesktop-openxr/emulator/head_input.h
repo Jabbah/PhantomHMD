@@ -35,19 +35,31 @@
 // - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
 //   the look keys are always swallowed while the hooks are installed, so they never reach the game.
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
-//   R recentres. Also while looking: O toggles the quad-views inset outline, and G/L/C/T/N/B are gaze commands (see
-//   emulated_gaze.h). Those keys are only taken while looking (a key keeps going to whoever got its press until it is
+//   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel, and
+//   G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those keys are only taken while looking (a key keeps going to whoever got its press until it is
 //   released), so the game still gets them the rest of the time.
-// - Settings (DWORD values under HKCU\SOFTWARE\PhantomHMD, read when the session is created):
+// - Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
 //     look_sensitivity  millidegrees per pixel of cursor movement (default 150)
 //     look_invert_y     1 to invert pitch (default 0)
 //     move_speed        millimetres per second (default 500)
+//     inset_outline     1 to show the quad-views inset outline when the session starts (default 1)
 
 #ifdef PHANTOM_HMD
 
 #include "emulated_gaze.h"
 
 namespace phantomhmd {
+
+    struct HeadConfig {
+        float sensitivity{150};  // millidegrees per pixel
+        bool invertY{false};
+        float moveSpeed{500};  // mm/s
+        bool insetOutline{true};
+
+        static HeadConfig Load();
+        // To settings.json (without saving the file).
+        void Store() const;
+    };
 
     class HeadInput {
       public:
@@ -71,6 +83,10 @@ namespace phantomhmd {
             return m_insetOutline.load();
         }
 
+        HeadConfig GetConfig() const;
+        void SetConfig(const HeadConfig& config);
+        void Recentre();
+
         // Whether a look key is held (the head is being steered).
         bool IsLooking() const {
             return m_lookingPublic.load();
@@ -81,12 +97,18 @@ namespace phantomhmd {
             m_gazeCommandHandler = std::move(handler);
         }
 
+        // Receives the settings panel key (P while looking), on the hook thread. Set before Start().
+        void SetPanelToggleHandler(std::function<void()> handler) {
+            m_panelToggleHandler = std::move(handler);
+        }
+
       private:
         enum MoveKey { Forward, Backward, Left, Right, Up, Down, MoveKeyCount };
         // Letter keys that act only while looking: the move keys, then these commands.
         enum CommandKey {
             RecentreKey = MoveKeyCount,
             OutlineKey,
+            PanelKey,
             GazeSourceKey,
             GazeLossKey,
             GazeCentreKey,
@@ -109,10 +131,10 @@ namespace phantomhmd {
         std::thread m_thread;
         std::atomic<DWORD> m_threadId{0};
 
-        // Settings.
-        float m_radiansPerPixel{0};
-        bool m_invertY{false};
-        float m_metersPerSecond{0};
+        // Settings (set from any thread).
+        std::atomic<float> m_radiansPerPixel{0};
+        std::atomic<bool> m_invertY{false};
+        std::atomic<float> m_metersPerSecond{0};
 
         // Look state (hook thread only).
         bool m_lookByButton{false};
@@ -131,6 +153,7 @@ namespace phantomhmd {
         std::atomic<bool> m_insetOutline{true};
         std::atomic<bool> m_lookingPublic{false};
         std::function<void(GazeCommand)> m_gazeCommandHandler;
+        std::function<void()> m_panelToggleHandler;
 
         // Head state (shared with the frame thread).
         std::mutex m_poseMutex;

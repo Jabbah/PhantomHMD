@@ -476,7 +476,7 @@ OVR_PUBLIC_FUNCTION(ovrBool) ovr_SetBool(ovrSession session, const char* propert
     return ovrFalse;
 }
 
-// PhantomHMD: the runtime drives the head pose through this property.
+// PhantomHMD: the runtime drives the head pose and sets the emulated display through these properties.
 OVR_PUBLIC_FUNCTION(ovrBool)
 ovr_SetFloatArray(ovrSession session, const char* propertyName, const float values[], unsigned int valuesSize) {
     DECLARE_INTEROP(interop);
@@ -488,6 +488,19 @@ ovr_SetFloatArray(ovrSession session, const char* propertyName, const float valu
         pose.Orientation = {values[0], values[1], values[2], values[3]};
         pose.Position = {values[4], values[5], values[6]};
         interop->SetHmdPose(pose);
+        return ovrTrue;
+    }
+    if (prop == "PhantomHMD.Display" && valuesSize == 13) {
+        // Refresh rate, recommended width and height, the left then right eye's FOV tangents (left, right, up, down),
+        // IPD (metres), cant (radians, each eye outward).
+        ovrFovPort fov[ovrEye_Count]{};
+        for (uint32_t eye = 0; eye < ovrEye_Count; eye++) {
+            fov[eye].LeftTan = values[3 + eye * 4];
+            fov[eye].RightTan = values[4 + eye * 4];
+            fov[eye].UpTan = values[5 + eye * 4];
+            fov[eye].DownTan = values[6 + eye * 4];
+        }
+        interop->SetDisplay(values[0], ovrSizei{(int)values[1], (int)values[2]}, fov, values[11], values[12]);
         return ovrTrue;
     }
 

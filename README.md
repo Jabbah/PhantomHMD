@@ -16,6 +16,7 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 | Mouse/keyboard head control while the game keeps focus | Works |
 | Varjo quad views (inner views composited into the viewer with an outline) | Works |
 | Emulated eye tracking: the cursor over the viewer is the gaze; the foveated inset follows it. Latency, noise, dropouts, saccades | Works |
+| Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), settings file and settings panel | Works |
 | Inspection overlays, capture, performance HUD | Planned |
 
 ## Using it
@@ -46,13 +47,19 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
+| While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
 
 **Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
 
-Settings are DWORD values under `HKCU\SOFTWARE\PhantomHMD`, read when a session starts (they move to a settings file later):
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head and viewer settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
 
-| Value | Default | Meaning |
+## Settings
+
+Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON object. A setting that is not in the file is read from the DWORD value of the same name under `HKCU\SOFTWARE\PhantomHMD` (where earlier versions kept them), and otherwise takes its default. Most settings are read when a session starts.
+
+| Key | Default | Meaning |
 |---|---|---|
+| `preset` | `PhantomHMD default` | Headset preset name (see below) |
 | `look_sensitivity` | 150 | Head turn in millidegrees per pixel |
 | `look_invert_y` | 0 | 1 inverts the pitch |
 | `move_speed` | 500 | Head movement in mm/s |
@@ -66,6 +73,36 @@ Settings are DWORD values under `HKCU\SOFTWARE\PhantomHMD`, read when a session 
 | `gaze_source` | 0 | 0 cursor, 1 random saccades, 2 saccade pattern |
 | `gaze_saccade_range` | 20 | Saccade targets within ± this many degrees |
 | `gaze_fixation` | 400 | Mean fixation time between saccades in ms |
+| `inset_outline` | 1 | Outline the quad-views inset in the viewer |
+| `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
+
+### Headset presets
+
+A preset sets what the emulated headset reports: system name, vendor ID, per-eye FOV, resolution, refresh rate, IPD, canting, and the quad-views sizes. Built in: `PhantomHMD default` (±57.5°, 2496×2688 per eye, 72 Hz), `Varjo Aero-like`, `Varjo XR-4-like`, `Quest Pro-like`, `Generic 100 deg` and `Generic canted 10 deg`. The "-like" presets are approximations from published specs, not measured values.
+
+Your own presets are JSON files in `%LOCALAPPDATA%\PhantomHMD\presets\`, one per file; an `example.json` is created there. Fields left out take the default preset's values:
+
+```json
+{
+  "name": "Custom (example)",
+  "description": "Shown in the settings panel.",
+  "system_name": "PhantomHMD (custom)",
+  "vendor_id": 0,
+  "refresh_rate": 90,
+  "resolution": [2200, 2200],
+  "fov_left_eye": { "left": -52, "right": 45, "up": 48, "down": -50 },
+  "ipd_mm": 63,
+  "cant_deg": 0,
+  "quad_views": {
+    "outer_density": 0.5,
+    "inner_density": 1.0,
+    "inner_fov_fraction": 0.5,
+    "inner_fov_fraction_foveated": 0.35
+  }
+}
+```
+
+`resolution` is per eye; FOV angles are in degrees (left and down negative). `fov_right_eye` can be given too; without it, the left eye's FOV is mirrored. `cant_deg` turns each eye's view outwards by that angle. In `quad_views`, the densities scale the recommended size of the outer and inner views, and the fractions set the inner views' FOV as a share of the outer FOV angle (fixed and foveated). Choose a preset with the panel or the `preset` key; it applies the next time the app starts VR. An unknown name falls back to the default preset (the log says so).
 
 **OpenXR Toolkit breaks quad views** (it drops the inner views, and the app fails with `XR_ERROR_POSE_INVALID`). Disable it for quad-views testing, e.g. with `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1` in the wrapper.
 

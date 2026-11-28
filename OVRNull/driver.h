@@ -58,6 +58,14 @@ namespace ovrnull::driver {
         virtual ovrPoseStatef GetHmdPose(double absTime) const = 0;
         virtual void SetHmdPose(const ovrPosef& pose) = 0;
 
+        // PhantomHMD: the emulated headset's display, from the runtime's headset preset. Set before the runtime reads
+        // the HMD description (right after ovr_Create()).
+        virtual void SetDisplay(float refreshRate,
+                                ovrSizei recommendedResolution,
+                                const ovrFovPort eyeFov[ovrEye_Count],
+                                float ipd,
+                                float cantRadians) = 0;
+
         virtual bool HasController(ovrHandType side) const = 0;
         virtual ovrPoseStatef GetControllerPose(ovrHandType side, double absTime) const = 0;
         virtual ovrInputState GetControllerButtons() const = 0;

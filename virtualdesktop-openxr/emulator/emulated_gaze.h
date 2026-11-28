@@ -36,7 +36,7 @@
 // The gaze is one (cyclopean) direction in view space; it feeds XR_EXT_eye_gaze_interaction, the COMBINED_EYE_VARJO
 // space and the foveated inner views.
 //
-// Settings (DWORD values under HKCU\SOFTWARE\PhantomHMD, read when the session is created):
+// Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
 //   gaze_enabled           0 to report no eye tracker at all (default 1; read when the system is created)
 //   gaze_rate              tracker rate in Hz (default 200)
 //   gaze_latency           ms (default 0)
@@ -62,6 +62,27 @@ namespace phantomhmd {
         ToggleDropouts,
     };
 
+    // The tunable part of the pipeline, as the settings panel edits it.
+    struct GazeConfig {
+        uint32_t source{0};  // 0 cursor, 1 random saccades, 2 saccade pattern
+        uint32_t rate{200};  // Hz
+        float latencyMs{0};
+        float noiseDegrees{0};
+        float dropoutRatePerMinute{0};
+        float dropoutDurationMs{250};
+        uint32_t outside{0};  // 0 hold, 1 centre, 2 lost
+        float saccadeRangeDegrees{20};
+        float fixationMs{400};
+        // Live only, never saved.
+        bool manualLoss{false};
+        bool centreLock{false};
+
+        // From settings.json (manualLoss and centreLock are off).
+        static GazeConfig Load();
+        // To settings.json (without saving the file).
+        void Store() const;
+    };
+
     class EmulatedGaze {
       public:
         EmulatedGaze() = default;
@@ -73,8 +94,9 @@ namespace phantomhmd {
         // Whether the emulated eye tracker is advertised at all (setting gaze_enabled).
         static bool IsEnabledBySettings();
 
-        // eyeFov: the FOV each eye pane of the viewer shows. isLooking: whether the head look key is held.
-        void Start(const XrFovf eyeFov[2], std::function<bool()> isLooking);
+        // eyeFov: the FOV each eye pane of the viewer shows. eyeYaw: each eye's view direction as a view-space angle
+        // (non-zero for canted displays). isLooking: whether the head look key is held.
+        void Start(const XrFovf eyeFov[2], const float eyeYaw[2], std::function<bool()> isLooking);
         void Stop();
         bool IsRunning() const {
             return m_running.load();
@@ -90,6 +112,10 @@ namespace phantomhmd {
         bool GetGaze(XrVector2f& angles, double* ageSeconds = nullptr) const;
 
         void OnCommand(GazeCommand command);
+
+        // The live configuration (including hotkey changes), and changing it (applied immediately).
+        GazeConfig GetConfig() const;
+        void SetConfig(const GazeConfig& config);
 
         // A short description of the gaze state for the viewer's title.
         std::string GetStatus() const;
@@ -120,10 +146,11 @@ namespace phantomhmd {
         std::function<bool()> m_isLooking;
         std::atomic<HWND> m_viewerWindow{nullptr};
         XrFovf m_eyeFov[2]{};
+        float m_eyeYaw[2]{};
         double m_qpcFrequency{1};
 
-        // Settings.
-        uint32_t m_rate{200};
+        // Settings (under m_mutex, except m_rate).
+        std::atomic<uint32_t> m_rate{200};
         uint32_t m_outside{0};
         float m_saccadeRange{0};
         float m_fixationSeconds{0};

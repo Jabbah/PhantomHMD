@@ -63,6 +63,7 @@ namespace phantomhmd {
         constexpr DWORD k_scanQ = 0x10;
         constexpr DWORD k_scanR = 0x13;
         constexpr DWORD k_scanO = 0x18;
+        constexpr DWORD k_scanP = 0x19;
         constexpr DWORD k_scanG = 0x22;
         constexpr DWORD k_scanL = 0x26;
         constexpr DWORD k_scanC = 0x2E;
@@ -71,8 +72,7 @@ namespace phantomhmd {
         constexpr DWORD k_scanB = 0x30;
 
         float GetSetting(const char* name, float defaultValue) {
-            const auto value = utils::RegGetDword(HKEY_CURRENT_USER, StandaloneRegPrefix, name);
-            return value ? (float)value.value() : defaultValue;
+            return Settings::Get().GetNumber(name, defaultValue);
         }
 
         // Raw Input filtering. The low-level mouse hook keeps mouse messages from the game, but Raw Input (WM_INPUT)
@@ -143,6 +143,44 @@ namespace phantomhmd {
 
     std::atomic<HeadInput*> HeadInput::s_instance{nullptr};
 
+    HeadConfig HeadConfig::Load() {
+        HeadConfig config;
+        config.sensitivity = std::clamp(GetSetting("look_sensitivity", 150.f), 1.f, 5000.f);
+        config.invertY = GetSetting("look_invert_y", 0.f) != 0.f;
+        config.moveSpeed = std::clamp(GetSetting("move_speed", 500.f), 1.f, 20000.f);
+        config.insetOutline = GetSetting("inset_outline", 1.f) != 0.f;
+        return config;
+    }
+
+    void HeadConfig::Store() const {
+        auto& settings = Settings::Get();
+        settings.SetNumber("look_sensitivity", std::round(sensitivity));
+        settings.SetNumber("look_invert_y", invertY ? 1.f : 0.f);
+        settings.SetNumber("move_speed", std::round(moveSpeed));
+        settings.SetNumber("inset_outline", insetOutline ? 1.f : 0.f);
+    }
+
+    HeadConfig HeadInput::GetConfig() const {
+        HeadConfig config;
+        config.sensitivity = m_radiansPerPixel * 1000.f * 180.f / k_pi;
+        config.invertY = m_invertY;
+        config.moveSpeed = m_metersPerSecond * 1000.f;
+        config.insetOutline = m_insetOutline;
+        return config;
+    }
+
+    void HeadInput::SetConfig(const HeadConfig& config) {
+        m_radiansPerPixel = std::clamp(config.sensitivity, 1.f, 5000.f) / 1000.f * k_pi / 180.f;
+        m_invertY = config.invertY;
+        m_metersPerSecond = std::clamp(config.moveSpeed, 1.f, 20000.f) / 1000.f;
+        m_insetOutline = config.insetOutline;
+    }
+
+    void HeadInput::Recentre() {
+        std::unique_lock lock(m_poseMutex);
+        RecentreLocked();
+    }
+
     HeadInput::~HeadInput() {
         Stop();
     }
@@ -152,9 +190,7 @@ namespace phantomhmd {
             return;
         }
 
-        m_radiansPerPixel = GetSetting("look_sensitivity", 150.f) / 1000.f * k_pi / 180.f;
-        m_invertY = GetSetting("look_invert_y", 0.f) != 0.f;
-        m_metersPerSecond = GetSetting("move_speed", 500.f) / 1000.f;
+        SetConfig(HeadConfig::Load());
 
         LARGE_INTEGER frequency{}, now{};
         QueryPerformanceFrequency(&frequency);
@@ -194,11 +230,11 @@ namespace phantomhmd {
         m_thread = std::thread([this] { ThreadMain(); });
 
         Log("Head input: hold Mouse Back or Right Ctrl to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
-            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre and O to toggle the inset "
-            "outline\n",
-            m_radiansPerPixel * 180.f / k_pi,
+            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre, O to toggle the inset "
+            "outline and P to open the settings panel\n",
+            m_radiansPerPixel.load() * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
-            m_metersPerSecond);
+            m_metersPerSecond.load());
     }
 
     void HeadInput::Stop() {
@@ -339,6 +375,9 @@ namespace phantomhmd {
         case k_scanO:
             letterKey = OutlineKey;
             break;
+        case k_scanP:
+            letterKey = PanelKey;
+            break;
         case k_scanG:
             letterKey = GazeSourceKey;
             break;
@@ -377,6 +416,12 @@ namespace phantomhmd {
                 if (letterKey == OutlineKey) {
                     if (firstPress) {
                         m_insetOutline = !m_insetOutline.load();
+                    }
+                    return true;
+                }
+                if (letterKey == PanelKey) {
+                    if (firstPress && m_panelToggleHandler) {
+                        m_panelToggleHandler();
                     }
                     return true;
                 }

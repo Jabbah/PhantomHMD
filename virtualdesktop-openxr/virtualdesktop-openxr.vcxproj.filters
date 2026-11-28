@@ -38,6 +38,15 @@
     <ClInclude Include="emulator\head_input.h">
       <Filter>Emulator</Filter>
     </ClInclude>
+    <ClInclude Include="emulator\presets.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
+    <ClInclude Include="emulator\settings.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
+    <ClInclude Include="emulator\settings_panel.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
     <ClInclude Include="emulator\emulated_gaze.h">
       <Filter>Emulator</Filter>
     </ClInclude>
@@ -170,6 +179,33 @@
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\emulated_gaze.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\presets.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\settings.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\settings_panel.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\imgui.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\imgui_draw.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\imgui_tables.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\imgui_widgets.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\backends\imgui_impl_dx11.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="..\external\imgui\backends\imgui_impl_win32.cpp">
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\quad_views.cpp">

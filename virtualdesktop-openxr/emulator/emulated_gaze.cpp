@@ -28,6 +28,7 @@
 
 #include "log.h"
 #include "runtime.h"
+#include "settings.h"
 #include "utils.h"
 
 namespace phantomhmd {
@@ -53,8 +54,7 @@ namespace phantomhmd {
             {0, 0}, {-1, 1}, {1, 1}, {1, -1}, {-1, -1}, {0, 0}, {-1, 0}, {1, 0}, {0, 1}, {0, -1}};
 
         float GetSetting(const char* name, float defaultValue) {
-            const auto value = utils::RegGetDword(HKEY_CURRENT_USER, StandaloneRegPrefix, name);
-            return value ? (float)value.value() : defaultValue;
+            return Settings::Get().GetNumber(name, defaultValue);
         }
 
         LONGLONG Now() {
@@ -75,6 +75,33 @@ namespace phantomhmd {
 
     } // namespace
 
+    GazeConfig GazeConfig::Load() {
+        GazeConfig config;
+        config.source = (uint32_t)std::clamp(GetSetting("gaze_source", 0.f), 0.f, 2.f);
+        config.rate = (uint32_t)std::clamp(GetSetting("gaze_rate", 200.f), 10.f, 2000.f);
+        config.latencyMs = std::clamp(GetSetting("gaze_latency", 0.f), 0.f, 2000.f);
+        config.noiseDegrees = std::clamp(GetSetting("gaze_noise", 0.f) / 1000.f, 0.f, 20.f);
+        config.dropoutRatePerMinute = std::clamp(GetSetting("gaze_dropout_rate", 0.f), 0.f, 600.f);
+        config.dropoutDurationMs = std::clamp(GetSetting("gaze_dropout_duration", 250.f), 1.f, 10000.f);
+        config.outside = (uint32_t)std::clamp(GetSetting("gaze_outside", 0.f), 0.f, 2.f);
+        config.saccadeRangeDegrees = std::clamp(GetSetting("gaze_saccade_range", 20.f), 1.f, 80.f);
+        config.fixationMs = std::clamp(GetSetting("gaze_fixation", 400.f), 10.f, 10000.f);
+        return config;
+    }
+
+    void GazeConfig::Store() const {
+        auto& settings = Settings::Get();
+        settings.SetNumber("gaze_source", (float)source);
+        settings.SetNumber("gaze_rate", (float)rate);
+        settings.SetNumber("gaze_latency", std::round(latencyMs));
+        settings.SetNumber("gaze_noise", std::round(noiseDegrees * 1000.f));
+        settings.SetNumber("gaze_dropout_rate", std::round(dropoutRatePerMinute));
+        settings.SetNumber("gaze_dropout_duration", std::round(dropoutDurationMs));
+        settings.SetNumber("gaze_outside", (float)outside);
+        settings.SetNumber("gaze_saccade_range", std::round(saccadeRangeDegrees));
+        settings.SetNumber("gaze_fixation", std::round(fixationMs));
+    }
+
     EmulatedGaze::~EmulatedGaze() {
         Stop();
     }
@@ -83,7 +110,7 @@ namespace phantomhmd {
         return GetSetting("gaze_enabled", 1.f) != 0.f;
     }
 
-    void EmulatedGaze::Start(const XrFovf eyeFov[2], std::function<bool()> isLooking) {
+    void EmulatedGaze::Start(const XrFovf eyeFov[2], const float eyeYaw[2], std::function<bool()> isLooking) {
         if (IsRunning()) {
             return;
         }
@@ -93,22 +120,15 @@ namespace phantomhmd {
         m_qpcFrequency = (double)frequency.QuadPart;
         m_eyeFov[0] = eyeFov[0];
         m_eyeFov[1] = eyeFov[1];
+        m_eyeYaw[0] = eyeYaw[0];
+        m_eyeYaw[1] = eyeYaw[1];
         m_isLooking = std::move(isLooking);
 
-        m_rate = (uint32_t)std::clamp(GetSetting("gaze_rate", 200.f), 10.f, 2000.f);
-        m_outside = (uint32_t)std::min(GetSetting("gaze_outside", 0.f), 2.f);
-        m_saccadeRange = std::clamp(GetSetting("gaze_saccade_range", 20.f), 1.f, 80.f) * k_degrees;
-        m_fixationSeconds = std::max(GetSetting("gaze_fixation", 400.f), 10.f) / 1000.f;
-        m_dropoutDuration = std::max(GetSetting("gaze_dropout_duration", 250.f), 1.f) / 1000.f;
-        m_configuredDropoutRate = GetSetting("gaze_dropout_rate", 0.f) / 60.f;
+        m_configuredDropoutRate = 0;
+        SetConfig(GazeConfig::Load());
 
         {
             std::unique_lock lock(m_mutex);
-            m_source = (Source)std::min((uint32_t)GetSetting("gaze_source", 0.f), (uint32_t)SourceCount - 1);
-            m_latencySeconds = GetSetting("gaze_latency", 0.f) / 1000.f;
-            m_noiseRadians = GetSetting("gaze_noise", 0.f) / 1000.f * k_degrees;
-            m_dropoutRate = m_configuredDropoutRate;
-            m_manualLoss = m_centreLock = false;
             m_samples.clear();
             m_lastRawX = m_lastRawY = 0;
             m_lastRawValid = true;
@@ -125,7 +145,7 @@ namespace phantomhmd {
 
         Log("Emulated gaze: %u Hz, cursor outside the eye panes %s, saccades within %.0f deg, fixations %.0f ms, "
             "dropouts %.0f ms\n",
-            m_rate,
+            m_rate.load(),
             m_outside == 0 ? "holds the gaze" : m_outside == 1 ? "centres the gaze" : "loses the gaze",
             m_saccadeRange / k_degrees,
             m_fixationSeconds * 1000.f,
@@ -160,10 +180,9 @@ namespace phantomhmd {
             timer.reset(CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS));
         }
         const HANDLE handles[] = {m_stopEvent.get(), timer.get()};
-        LARGE_INTEGER due{};
-        due.QuadPart = -(LONGLONG)(10'000'000 / m_rate);
 
         while (true) {
+            const uint32_t rate = m_rate;
             float cursorX = 0, cursorY = 0;
             const bool overPane = GetCursorGaze(cursorX, cursorY);
             const bool looking = m_isLooking && m_isLooking();
@@ -199,7 +218,7 @@ namespace phantomhmd {
                 bool dropped = now < m_dropoutUntil;
                 if (!dropped && m_dropoutRate > 0) {
                     std::uniform_real_distribution<float> uniform(0.f, 1.f);
-                    if (uniform(m_random) < m_dropoutRate / m_rate) {
+                    if (uniform(m_random) < m_dropoutRate / rate) {
                         m_dropoutUntil = now + (LONGLONG)(m_dropoutDuration * m_qpcFrequency);
                         dropped = true;
                     }
@@ -224,6 +243,8 @@ namespace phantomhmd {
                 }
             }
 
+            LARGE_INTEGER due{};
+            due.QuadPart = -(LONGLONG)(10'000'000 / rate);
             SetWaitableTimer(timer.get(), &due, 0, nullptr, nullptr, FALSE);
             if (WaitForMultipleObjects((DWORD)std::size(handles), handles, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
                 break;
@@ -256,7 +277,8 @@ namespace phantomhmd {
         const XrFovf& fov = m_eyeFov[eye];
         const float tanX = std::tan(fov.angleLeft) + u * (std::tan(fov.angleRight) - std::tan(fov.angleLeft));
         const float tanY = std::tan(fov.angleUp) - v * (std::tan(fov.angleUp) - std::tan(fov.angleDown));
-        x = std::atan(tanX);
+        // The pane shows the eye's own view; a canted eye's view is turned by its yaw.
+        x = std::atan(tanX) + m_eyeYaw[eye];
         y = std::atan(tanY);
         return true;
     }
@@ -401,6 +423,55 @@ namespace phantomhmd {
             }
         }
         LogState(what);
+    }
+
+    GazeConfig EmulatedGaze::GetConfig() const {
+        std::unique_lock lock(m_mutex);
+        GazeConfig config;
+        config.source = (uint32_t)m_source;
+        config.rate = m_rate;
+        config.latencyMs = m_latencySeconds * 1000.f;
+        config.noiseDegrees = m_noiseRadians / k_degrees;
+        config.dropoutRatePerMinute = m_dropoutRate * 60.f;
+        config.dropoutDurationMs = m_dropoutDuration * 1000.f;
+        config.outside = m_outside;
+        config.saccadeRangeDegrees = m_saccadeRange / k_degrees;
+        config.fixationMs = m_fixationSeconds * 1000.f;
+        config.manualLoss = m_manualLoss;
+        config.centreLock = m_centreLock;
+        return config;
+    }
+
+    void EmulatedGaze::SetConfig(const GazeConfig& config) {
+        std::unique_lock lock(m_mutex);
+        const Source source = (Source)std::min(config.source, (uint32_t)SourceCount - 1);
+        if (source != m_source && source != Cursor) {
+            // Start saccading from where the gaze is.
+            m_saccadeStartX = m_saccadeTargetX = m_lastRawX;
+            m_saccadeStartY = m_saccadeTargetY = m_lastRawY;
+            m_saccadeDuration = 0;
+            m_saccadeStart = m_nextSaccade = Now();
+            m_patternIndex = (uint32_t)std::size(k_pattern) - 1;
+        }
+        m_source = source;
+        m_rate = std::clamp(config.rate, 10u, 2000u);
+        m_latencySeconds = std::clamp(config.latencyMs, 0.f, 2000.f) / 1000.f;
+        m_noiseRadians = std::clamp(config.noiseDegrees, 0.f, 20.f) * k_degrees;
+        const float dropoutRate = std::clamp(config.dropoutRatePerMinute, 0.f, 600.f) / 60.f;
+        if (dropoutRate != m_dropoutRate) {
+            m_dropoutUntil = 0;
+        }
+        m_dropoutRate = dropoutRate;
+        if (dropoutRate > 0) {
+            // What B turns back on.
+            m_configuredDropoutRate = dropoutRate;
+        }
+        m_dropoutDuration = std::clamp(config.dropoutDurationMs, 1.f, 10000.f) / 1000.f;
+        m_outside = std::min(config.outside, 2u);
+        m_saccadeRange = std::clamp(config.saccadeRangeDegrees, 1.f, 80.f) * k_degrees;
+        m_fixationSeconds = std::clamp(config.fixationMs, 10.f, 10000.f) / 1000.f;
+        m_manualLoss = config.manualLoss;
+        m_centreLock = config.centreLock;
     }
 
     std::string EmulatedGaze::GetStatus() const {

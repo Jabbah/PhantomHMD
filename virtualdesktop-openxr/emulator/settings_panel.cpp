@@ -1,0 +1,704 @@
+// MIT License
+//
+// Copyright(c) 2026 PhantomHMD contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include "pch.h"
+
+#ifdef PHANTOM_HMD
+
+#include <shellapi.h>
+
+#include <imgui.h>
+#include <backends/imgui_impl_dx11.h>
+#include <backends/imgui_impl_win32.h>
+
+#include "settings_panel.h"
+#include "settings.h"
+#include "log.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+namespace phantomhmd {
+
+    using namespace virtualdesktop_openxr::log;
+
+    namespace {
+
+        constexpr wchar_t k_className[] = L"PhantomHMDSettingsPanel";
+        constexpr DWORD k_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
+        constexpr DWORD k_exStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        constexpr UINT WM_PANEL_TOGGLE = WM_APP + 1;
+        constexpr UINT WM_PANEL_QUIT = WM_APP + 2;
+        // Logical (96 dpi) size of a new panel.
+        constexpr int k_defaultWidth = 480;
+        constexpr int k_defaultHeight = 760;
+        // Saving waits for the edits to settle (eg: while dragging a slider).
+        constexpr double k_saveDelaySeconds = 0.5;
+        constexpr DWORD k_framePeriodMs = 33;
+
+        LONGLONG Now() {
+            LARGE_INTEGER now{};
+            QueryPerformanceCounter(&now);
+            return now.QuadPart;
+        }
+
+        LONGLONG SecondsToQpc(double seconds) {
+            LARGE_INTEGER frequency{};
+            QueryPerformanceFrequency(&frequency);
+            return (LONGLONG)(seconds * frequency.QuadPart);
+        }
+
+        void HelpMarker(const char* text) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(?)");
+            if (ImGui::BeginItemTooltip()) {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.f);
+                ImGui::TextUnformatted(text);
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+        }
+
+        bool LoadPlacement(RECT& rect) {
+            auto& settings = Settings::Get();
+            rect.left = (LONG)settings.GetNumber("panel_left", -1e9f);
+            rect.top = (LONG)settings.GetNumber("panel_top", -1e9f);
+            rect.right = (LONG)settings.GetNumber("panel_right", -1e9f);
+            rect.bottom = (LONG)settings.GetNumber("panel_bottom", -1e9f);
+            return rect.right - rect.left >= 200 && rect.bottom - rect.top >= 200 &&
+                   MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
+        }
+
+    } // namespace
+
+    SettingsPanel::~SettingsPanel() {
+        Stop();
+    }
+
+    void SettingsPanel::Start(Host host) {
+        if (m_thread.joinable()) {
+            return;
+        }
+        m_host = std::move(host);
+        m_visible = false;
+        m_placed = false;
+        m_thread = std::thread([this] { ThreadMain(); });
+    }
+
+    void SettingsPanel::Stop() {
+        if (!m_thread.joinable()) {
+            return;
+        }
+        // The window may not exist yet; keep asking until the thread is gone.
+        while (true) {
+            const HWND hwnd = m_hwnd;
+            if (hwnd) {
+                PostMessage(hwnd, WM_PANEL_QUIT, 0, 0);
+            }
+            if (WaitForSingleObject(m_thread.native_handle(), 50) == WAIT_OBJECT_0) {
+                break;
+            }
+        }
+        m_thread.join();
+        m_thread = {};
+    }
+
+    void SettingsPanel::Toggle() {
+        const HWND hwnd = m_hwnd;
+        if (hwnd) {
+            PostMessage(hwnd, WM_PANEL_TOGGLE, 0, 0);
+        }
+    }
+
+    void SettingsPanel::ThreadMain() {
+        SetThreadDescription(GetCurrentThread(), L"PhantomHMD Settings Panel");
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+        WNDCLASSEXW wndClassEx = {sizeof(wndClassEx)};
+        wndClassEx.lpfnWndProc = WndProc;
+        wndClassEx.style = CS_HREDRAW | CS_VREDRAW;
+        wndClassEx.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wndClassEx.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        wndClassEx.lpszClassName = k_className;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)&WndProc,
+                           &wndClassEx.hInstance);
+        // May fail if a previous session registered it already.
+        RegisterClassExW(&wndClassEx);
+
+        HWND hwnd = CreateWindowExW(k_exStyle,
+                                    k_className,
+                                    L"PhantomHMD settings",
+                                    k_style,
+                                    CW_USEDEFAULT,
+                                    CW_USEDEFAULT,
+                                    k_defaultWidth,
+                                    k_defaultHeight,
+                                    nullptr,
+                                    nullptr,
+                                    wndClassEx.hInstance,
+                                    this);
+        if (!hwnd) {
+            ErrorLog("Settings panel: CreateWindowExW() failed\n");
+            return;
+        }
+
+        bool ok = CreateDevice();
+        if (ok) {
+            IMGUI_CHECKVERSION();
+            ImGui::CreateContext();
+            ImGuiIO& io = ImGui::GetIO();
+            // No imgui.ini next to the game.
+            io.IniFilename = nullptr;
+            io.LogFilename = nullptr;
+            wchar_t fontsFolder[MAX_PATH]{};
+            GetWindowsDirectoryW(fontsFolder, MAX_PATH);
+            const std::filesystem::path font = std::filesystem::path(fontsFolder) / L"Fonts" / L"segoeui.ttf";
+            std::error_code error;
+            if (std::filesystem::exists(font, error)) {
+                io.Fonts->AddFontFromFileTTF(font.string().c_str(), 16.f);
+            }
+            ok = ImGui_ImplWin32_Init(hwnd) && ImGui_ImplDX11_Init(m_device.Get(), m_context.Get());
+            ApplyDpi(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd));
+        }
+        if (!ok) {
+            ErrorLog("Settings panel: failed to initialize D3D11 or Dear ImGui\n");
+        } else {
+            Log("Settings panel ready: P while looking, or the viewer's window menu, opens it\n");
+        }
+
+        m_hwnd = hwnd;
+        MSG msg{};
+        bool quit = false;
+        while (!quit) {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, m_visible ? k_framePeriodMs : INFINITE, QS_ALLINPUT);
+            while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) {
+                    quit = true;
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessage(&msg);
+            }
+            if (!quit && ok && m_visible) {
+                Render();
+            }
+            if (m_saveDue && Now() >= m_saveDue) {
+                m_saveDue = 0;
+                Settings::Get().Save();
+            }
+        }
+        m_hwnd = nullptr;
+
+        if (ok) {
+            ImGui_ImplDX11_Shutdown();
+            ImGui_ImplWin32_Shutdown();
+        }
+        if (ImGui::GetCurrentContext()) {
+            ImGui::DestroyContext();
+        }
+        m_rtv.Reset();
+        m_swapchain.Reset();
+        m_context.Reset();
+        m_device.Reset();
+        Settings::Get().Save();
+    }
+
+    bool SettingsPanel::CreateDevice() {
+        UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
+        if (FAILED(D3D11CreateDevice(nullptr,
+                                     D3D_DRIVER_TYPE_HARDWARE,
+                                     nullptr,
+                                     flags,
+                                     levels,
+                                     (UINT)std::size(levels),
+                                     D3D11_SDK_VERSION,
+                                     m_device.ReleaseAndGetAddressOf(),
+                                     nullptr,
+                                     m_context.ReleaseAndGetAddressOf()))) {
+            return false;
+        }
+        return true;
+    }
+
+    void SettingsPanel::ApplyDpi(float scale) {
+        m_dpiScale = scale > 0 ? scale : 1.f;
+        ImGuiStyle style;
+        ImGui::StyleColorsDark(&style);
+        style.WindowRounding = 0.f;
+        style.FrameRounding = 3.f;
+        style.ScaleAllSizes(m_dpiScale);
+        style.FontScaleDpi = m_dpiScale;
+        ImGui::GetStyle() = style;
+    }
+
+    void SettingsPanel::SetVisible(bool visible) {
+        const HWND hwnd = m_hwnd;
+        if (!hwnd || visible == m_visible) {
+            return;
+        }
+        if (visible) {
+            // Re-read the presets and the selection each time the panel opens.
+            m_presets = ListPresets();
+            m_selectedPreset = Settings::Get().GetString("preset", GetDefaultPresetName());
+            m_gazeEnabled = Settings::Get().GetNumber("gaze_enabled", 1.f) != 0.f;
+
+            if (!m_placed) {
+                m_placed = true;
+                RECT rect{};
+                if (!LoadPlacement(rect)) {
+                    // Top left of the work area of the monitor with the cursor (the viewer, usually).
+                    POINT cursor{};
+                    GetCursorPos(&cursor);
+                    MONITORINFO monitorInfo{sizeof(monitorInfo)};
+                    GetMonitorInfo(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitorInfo);
+                    const float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(
+                        MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY));
+                    const LONG width = (LONG)(k_defaultWidth * scale);
+                    const LONG height = std::min((LONG)(k_defaultHeight * scale),
+                                                 monitorInfo.rcWork.bottom - monitorInfo.rcWork.top);
+                    rect = {monitorInfo.rcWork.left + 16,
+                            monitorInfo.rcWork.top + 16,
+                            monitorInfo.rcWork.left + 16 + width,
+                            monitorInfo.rcWork.top + 16 + height};
+                }
+                SetWindowPos(hwnd,
+                             HWND_TOPMOST,
+                             rect.left,
+                             rect.top,
+                             rect.right - rect.left,
+                             rect.bottom - rect.top,
+                             SWP_NOACTIVATE);
+            }
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        } else {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+        m_visible = visible;
+    }
+
+    void SettingsPanel::SavePlacement() {
+        const HWND hwnd = m_hwnd;
+        RECT rect{};
+        if (!hwnd || !GetWindowRect(hwnd, &rect)) {
+            return;
+        }
+        auto& settings = Settings::Get();
+        settings.SetNumber("panel_left", (float)rect.left);
+        settings.SetNumber("panel_top", (float)rect.top);
+        settings.SetNumber("panel_right", (float)rect.right);
+        settings.SetNumber("panel_bottom", (float)rect.bottom);
+        MarkChanged();
+    }
+
+    void SettingsPanel::MarkChanged() {
+        m_saveDue = Now() + SecondsToQpc(k_saveDelaySeconds);
+    }
+
+    void SettingsPanel::Render() {
+        if (!m_swapchain || m_resizePending) {
+            m_resizePending = false;
+            RECT client{};
+            GetClientRect(m_hwnd, &client);
+            const UINT width = std::max(1L, client.right);
+            const UINT height = std::max(1L, client.bottom);
+            m_rtv.Reset();
+            if (!m_swapchain) {
+                ComPtr<IDXGIDevice> dxgiDevice;
+                ComPtr<IDXGIAdapter> adapter;
+                ComPtr<IDXGIFactory2> factory;
+                if (FAILED(m_device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(&adapter)) ||
+                    FAILED(adapter->GetParent(IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())))) {
+                    return;
+                }
+                DXGI_SWAP_CHAIN_DESC1 desc{};
+                desc.Width = width;
+                desc.Height = height;
+                desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                desc.SampleDesc.Count = 1;
+                desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+                desc.BufferCount = 2;
+                desc.Scaling = DXGI_SCALING_STRETCH;
+                desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+                desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+                if (FAILED(factory->CreateSwapChainForHwnd(
+                        m_device.Get(), m_hwnd, &desc, nullptr, nullptr, m_swapchain.ReleaseAndGetAddressOf()))) {
+                    return;
+                }
+                factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_WINDOW_CHANGES);
+            } else if (FAILED(m_swapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) {
+                return;
+            }
+            ComPtr<ID3D11Texture2D> backBuffer;
+            if (FAILED(m_swapchain->GetBuffer(0, IID_PPV_ARGS(backBuffer.ReleaseAndGetAddressOf()))) ||
+                FAILED(m_device->CreateRenderTargetView(backBuffer.Get(), nullptr, m_rtv.ReleaseAndGetAddressOf()))) {
+                return;
+            }
+            m_width = width;
+            m_height = height;
+        }
+
+        ImGui_ImplDX11_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+        DrawContents();
+        ImGui::Render();
+
+        const float clear[4] = {0.06f, 0.06f, 0.07f, 1.f};
+        m_context->OMSetRenderTargets(1, m_rtv.GetAddressOf(), nullptr);
+        m_context->ClearRenderTargetView(m_rtv.Get(), clear);
+        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        m_swapchain->Present(1, 0);
+    }
+
+    void SettingsPanel::DrawContents() {
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        ImGui::Begin("Settings",
+                     nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoBringToFrontOnFocus);
+
+        ImGui::TextUnformatted(m_host.applicationName.c_str());
+        if (m_host.describeSession) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", m_host.describeSession().c_str());
+        }
+        ImGui::Spacing();
+
+        if (ImGui::CollapsingHeader("Headset", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawHeadset();
+        }
+        if (ImGui::CollapsingHeader("Eye tracking", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawGaze();
+        }
+        if (ImGui::CollapsingHeader("Head and viewer", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawHead();
+        }
+        if (ImGui::CollapsingHeader("Hotkeys")) {
+            ImGui::TextWrapped(
+                "Hold Right Ctrl or Mouse Back to look (mouse steers the head). While looking:\n"
+                "  W/S/A/D/E/Q move, R recentre\n"
+                "  O inset outline, P this panel\n"
+                "  G gaze source, L gaze lost, C lock to centre\n"
+                "  T latency, N noise, B random dropouts\n"
+                "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
+                "Hotkey changes are not saved; changes made here are.");
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextDisabled("%s", Settings::Get().GetFilePath().string().c_str());
+        if (ImGui::SmallButton("Open settings folder")) {
+            ShellExecuteW(nullptr, L"open", Settings::Get().GetFolder().c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
+        }
+
+        ImGui::End();
+    }
+
+    void SettingsPanel::DrawHeadset() {
+        const HeadsetPreset& active = m_host.activePreset;
+        ImGui::Text("Running: %s", active.name.c_str());
+        HelpMarker("The preset the app's VR session started with. A new preset applies the next time the app starts "
+                   "VR (in practice: restart the app).");
+
+        const HeadsetPreset* selected = nullptr;
+        for (const auto& preset : m_presets) {
+            if (preset.name == m_selectedPreset) {
+                selected = &preset;
+            }
+        }
+        if (!selected && !m_presets.empty()) {
+            selected = &m_presets.front();
+        }
+
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##preset", selected ? selected->name.c_str() : "")) {
+            for (const auto& preset : m_presets) {
+                const bool isSelected = selected && preset.name == selected->name;
+                std::string label = preset.name;
+                if (!preset.file.empty()) {
+                    label += "  (" + preset.file.filename().string() + ")";
+                }
+                if (ImGui::Selectable(label.c_str(), isSelected)) {
+                    m_selectedPreset = preset.name;
+                    Settings::Get().SetString("preset", preset.name);
+                    MarkChanged();
+                    Log("Headset preset selected: %s (applies at the next VR start)\n", preset.name.c_str());
+                }
+                if (isSelected) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        for (const auto& preset : m_presets) {
+            if (preset.name == m_selectedPreset) {
+                selected = &preset;
+            }
+        }
+
+        if (selected) {
+            if (selected->name != active.name) {
+                ImGui::TextColored(ImVec4(1.f, 0.8f, 0.2f, 1.f), "Applies the next time the app starts VR.");
+            }
+            if (!selected->description.empty()) {
+                ImGui::TextWrapped("%s", selected->description.c_str());
+            }
+
+            const auto sizes = ComputeViewSizes(*selected);
+            if (ImGui::BeginTable("preset", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+                auto row = [](const char* name, const std::string& value) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", name);
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(value.c_str());
+                };
+                const float* l = selected->fovDegrees[0];
+                const float* r = selected->fovDegrees[1];
+                row("System name", selected->systemName);
+                if (selected->vendorId) {
+                    row("Vendor ID", fmt::format("0x{:04X}", selected->vendorId));
+                }
+                row("Refresh rate", fmt::format("{:.0f} Hz", selected->refreshRate));
+                row("Stereo, per eye", fmt::format("{} x {}", sizes.stereo[0], sizes.stereo[1]));
+                row("FOV left eye",
+                    fmt::format("L {:.1f}  R {:.1f}  U {:.1f}  D {:.1f}", l[0], l[1], l[2], l[3]));
+                row("FOV right eye",
+                    fmt::format("L {:.1f}  R {:.1f}  U {:.1f}  D {:.1f}", r[0], r[1], r[2], r[3]));
+                row("Combined FOV",
+                    fmt::format("{:.0f} x {:.0f} deg",
+                                // Canting turns the left eye's view left and the right eye's right.
+                                (r[1] + selected->cantDegrees) - (l[0] - selected->cantDegrees),
+                                std::max(l[2], r[2]) - std::min(l[3], r[3])));
+                row("IPD", fmt::format("{:.1f} mm", selected->ipdMillimeters));
+                if (selected->cantDegrees != 0) {
+                    row("Cant", fmt::format("{:.1f} deg outward per eye", selected->cantDegrees));
+                }
+                row("Quad: outer",
+                    fmt::format("{} x {} ({:.2f}x density)", sizes.outer[0], sizes.outer[1], selected->outerDensity));
+                row("Quad: inner",
+                    fmt::format("{} x {} ({:.0f}% of the FOV)",
+                                sizes.inner[0],
+                                sizes.inner[1],
+                                selected->innerFovFraction * 100.f));
+                row("Quad: foveated",
+                    fmt::format("{} x {} ({:.0f}% of the FOV)",
+                                sizes.innerFoveated[0],
+                                sizes.innerFoveated[1],
+                                selected->innerFovFractionFoveated * 100.f));
+                ImGui::EndTable();
+            }
+        }
+
+        if (ImGui::Button("Reload presets")) {
+            m_presets = ListPresets();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Open presets folder")) {
+            ShellExecuteW(nullptr, L"open", GetPresetsFolder().c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
+        }
+        HelpMarker("User presets are .json files in this folder (see example.json). A user preset with a built-in "
+                   "preset's name replaces it.");
+    }
+
+    void SettingsPanel::DrawGaze() {
+        if (ImGui::Checkbox("Emulated eye tracker", &m_gazeEnabled)) {
+            Settings::Get().SetNumber("gaze_enabled", m_gazeEnabled ? 1.f : 0.f);
+            MarkChanged();
+        }
+        HelpMarker("Whether the headset reports an eye tracker (XR_EXT_eye_gaze_interaction, foveated rendering's "
+                   "gaze). Applies the next time the app starts VR.");
+
+        EmulatedGaze* gaze = m_host.gaze;
+        if (!gaze || !gaze->IsRunning()) {
+            ImGui::TextDisabled("No emulated eye tracker in this session.");
+            return;
+        }
+
+        GazeConfig config = gaze->GetConfig();
+        bool changed = false;
+        bool liveChanged = false;
+
+        static const char* const sources[] = {"Cursor over the viewer", "Random saccades", "Saccade pattern"};
+        int source = (int)config.source;
+        if (ImGui::Combo("Source", &source, sources, (int)std::size(sources))) {
+            config.source = (uint32_t)source;
+            changed = true;
+        }
+        if (config.source == 0) {
+            static const char* const outside[] = {"Hold the last gaze", "Centre", "Gaze lost"};
+            int value = (int)config.outside;
+            if (ImGui::Combo("Cursor outside", &value, outside, (int)std::size(outside))) {
+                config.outside = (uint32_t)value;
+                changed = true;
+            }
+            HelpMarker("What the gaze does when the cursor leaves the viewer's eye panes.");
+        } else {
+            changed |= ImGui::SliderFloat("Saccade range", &config.saccadeRangeDegrees, 1.f, 60.f, "+/- %.0f deg");
+            changed |= ImGui::SliderFloat("Fixation", &config.fixationMs, 50.f, 3000.f, "%.0f ms");
+            HelpMarker("Mean time between saccades (random saccades vary it from 0.5x to 1.5x).");
+        }
+
+        int rate = (int)config.rate;
+        if (ImGui::SliderInt("Tracker rate", &rate, 30, 1000, "%d Hz")) {
+            config.rate = (uint32_t)rate;
+            changed = true;
+        }
+        changed |= ImGui::SliderFloat("Latency", &config.latencyMs, 0.f, 500.f, "%.0f ms");
+        changed |= ImGui::SliderFloat("Noise", &config.noiseDegrees, 0.f, 8.f, "%.1f deg");
+        HelpMarker("Standard deviation, per axis.");
+        changed |= ImGui::SliderFloat("Dropouts", &config.dropoutRatePerMinute, 0.f, 120.f, "%.0f / min");
+        changed |= ImGui::SliderFloat("Dropout length", &config.dropoutDurationMs, 10.f, 2000.f, "%.0f ms");
+
+        liveChanged |= ImGui::Checkbox("Gaze lost", &config.manualLoss);
+        ImGui::SameLine();
+        liveChanged |= ImGui::Checkbox("Lock to centre", &config.centreLock);
+        HelpMarker("Not saved: they are off when a session starts.");
+
+        XrVector2f angles{};
+        double age = 0;
+        if (gaze->GetGaze(angles, &age)) {
+            constexpr float toDegrees = 180.f / 3.14159265358979f;
+            ImGui::TextDisabled(
+                "Gaze %+.1f, %+.1f deg (sample %.0f ms old)", angles.x * toDegrees, angles.y * toDegrees, age * 1000);
+        } else {
+            ImGui::TextDisabled("Gaze: not valid");
+        }
+
+        if (changed || liveChanged) {
+            gaze->SetConfig(config);
+        }
+        if (changed) {
+            config.Store();
+            MarkChanged();
+        }
+    }
+
+    void SettingsPanel::DrawHead() {
+        HeadInput* head = m_host.head;
+        if (!head || !head->IsRunning()) {
+            ImGui::TextDisabled("No head input in this session.");
+            return;
+        }
+        HeadConfig config = head->GetConfig();
+        bool changed = false;
+        float sensitivity = config.sensitivity / 1000.f;
+        if (ImGui::SliderFloat("Look sensitivity", &sensitivity, 0.01f, 1.f, "%.3f deg/px")) {
+            config.sensitivity = sensitivity * 1000.f;
+            changed = true;
+        }
+        changed |= ImGui::Checkbox("Invert look up/down", &config.invertY);
+        float speed = config.moveSpeed / 1000.f;
+        if (ImGui::SliderFloat("Move speed", &speed, 0.05f, 5.f, "%.2f m/s")) {
+            config.moveSpeed = speed * 1000.f;
+            changed = true;
+        }
+        if (ImGui::Button("Recentre")) {
+            head->Recentre();
+        }
+        changed |= ImGui::Checkbox("Quad views inset outline", &config.insetOutline);
+        HelpMarker("The outline of the inner views in the viewer (O while looking). Viewer only: the app never sees "
+                   "it.");
+
+        if (changed) {
+            head->SetConfig(config);
+            config.Store();
+            MarkChanged();
+        }
+    }
+
+    LRESULT CALLBACK SettingsPanel::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+        if (msg == WM_NCCREATE) {
+            const auto create = reinterpret_cast<CREATESTRUCTW*>(lParam);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)create->lpCreateParams);
+        }
+        auto* self = reinterpret_cast<SettingsPanel*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (self) {
+            return self->HandleMessage(hwnd, msg, wParam, lParam);
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    LRESULT SettingsPanel::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+        if (ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) {
+            return true;
+        }
+
+        switch (msg) {
+        case WM_MOUSEACTIVATE:
+            // Clicking the panel must never take focus away from the app.
+            return MA_NOACTIVATE;
+
+        case WM_SIZE:
+            m_resizePending = true;
+            return 0;
+
+        case WM_EXITSIZEMOVE:
+            SavePlacement();
+            return 0;
+
+        case WM_DPICHANGED: {
+            if (ImGui::GetCurrentContext()) {
+                ApplyDpi(HIWORD(wParam) / 96.f);
+            }
+            const RECT* suggested = reinterpret_cast<RECT*>(lParam);
+            SetWindowPos(hwnd,
+                         nullptr,
+                         suggested->left,
+                         suggested->top,
+                         suggested->right - suggested->left,
+                         suggested->bottom - suggested->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_PANEL_TOGGLE:
+            SetVisible(!m_visible);
+            return 0;
+
+        case WM_CLOSE:
+            // The close button hides the panel.
+            SetVisible(false);
+            return 0;
+
+        case WM_PANEL_QUIT:
+            DestroyWindow(hwnd);
+            return 0;
+
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        }
+
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+} // namespace phantomhmd
+
+#endif

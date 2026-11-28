@@ -31,6 +31,9 @@
 #include <hand_simulation.h>
 #include "trackers.h"
 #include "emulator/head_input.h"
+#include "emulator/presets.h"
+#include "emulator/settings.h"
+#include "emulator/settings_panel.h"
 
 #include <RuntimeConfiguration.h>
 
@@ -650,8 +653,14 @@ namespace virtualdesktop_openxr {
                           const XrVector2f* gazeAngles = nullptr) const;
         // The emulated gaze as view-space angles, for the foveated inner views. False when there is no valid gaze.
         bool getFoveatedGaze(XrVector2f& gazeAngles) const;
+        // An eye's view direction as a view-space yaw angle (radians, to the right positive). Zero unless canted.
+        float getEyeYawAngle(uint32_t eye) const;
         float getViewPixelDensity(XrViewConfigurationType type, uint32_t viewIndex) const;
         bool isFoveatedRenderingActive(const void* next) const;
+        // Headset presets (emulator/presets.cpp): push the selected preset's display to OVRNull, before the HMD
+        // description is read, and apply its name and vendor to the description.
+        void applyHeadsetPreset();
+        void applyHeadsetPresetToHmdDesc(ovrHmdDesc& hmdInfo) const;
         XrResult compositeQuadViews(const XrCompositionLayerProjection& proj, ovrLayerEyeFov& layer);
         void ensureQuadCompositeOutput(uint32_t eye, const ovrSizei& size, bool isSRGB);
         ID3D11ShaderResourceView* getQuadViewSRV(Swapchain& xrSwapchain, uint32_t slice);
@@ -818,6 +827,12 @@ namespace virtualdesktop_openxr {
 
         // Cursor-driven eye tracker (emulator/emulated_gaze.cpp), when m_eyeTrackingType is EyeTracking::Emulated.
         phantomhmd::EmulatedGaze m_emulatedGaze;
+
+        // The headset preset in use, latched when the OVR session is created (emulator/presets.h).
+        phantomhmd::HeadsetPreset m_headsetPreset;
+
+        // Settings window (emulator/settings_panel.cpp), toggled from the viewer.
+        phantomhmd::SettingsPanel m_settingsPanel;
 
         // Quad views (emulator/quad_views.cpp): whether the session began with a quad view configuration, and the
         // per-eye composited images submitted to OVR in its place.

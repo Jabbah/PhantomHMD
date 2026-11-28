@@ -166,13 +166,28 @@ namespace virtualdesktop_openxr {
 #ifdef PHANTOM_HMD
         if (!m_isHeadless) {
             if (m_eyeTrackingType == EyeTracking::Emulated) {
-                m_emulatedGaze.Start(m_cachedEyeFov, [this] { return m_headInput.IsLooking(); });
+                const float eyeYaw[] = {getEyeYawAngle(xr::StereoView::Left), getEyeYawAngle(xr::StereoView::Right)};
+                m_emulatedGaze.Start(m_cachedEyeFov, eyeYaw, [this] { return m_headInput.IsLooking(); });
                 m_headInput.SetGazeCommandHandler(
                     [this](phantomhmd::GazeCommand command) { m_emulatedGaze.OnCommand(command); });
             } else {
                 m_headInput.SetGazeCommandHandler({});
             }
+            m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
             m_headInput.Start();
+
+            phantomhmd::SettingsPanel::Host panelHost;
+            panelHost.applicationName = m_applicationName;
+            panelHost.activePreset = m_headsetPreset;
+            panelHost.gaze = m_eyeTrackingType == EyeTracking::Emulated ? &m_emulatedGaze : nullptr;
+            panelHost.head = &m_headInput;
+            panelHost.describeSession = [this]() -> std::string {
+                if (m_sessionState == XR_SESSION_STATE_IDLE || m_sessionState == XR_SESSION_STATE_READY) {
+                    return "(not running)";
+                }
+                return m_isQuadSession ? "(quad views)" : "(stereo)";
+            };
+            m_settingsPanel.Start(std::move(panelHost));
         }
 #endif
 
@@ -252,6 +267,7 @@ namespace virtualdesktop_openxr {
         }
 
 #ifdef PHANTOM_HMD
+        m_settingsPanel.Stop();
         m_headInput.Stop();
         m_emulatedGaze.Stop();
 #endif

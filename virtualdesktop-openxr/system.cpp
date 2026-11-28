@@ -466,6 +466,11 @@ namespace virtualdesktop_openxr {
         }
         CHECK_OVRCMD(result);
 
+#ifdef PHANTOM_HMD
+        // The emulated headset's display comes from the selected preset.
+        applyHeadsetPreset();
+#endif
+
         // Force Virtual Desktop to enter visible mode. This will make sure we transition our state machine later.
         ovrSessionStatus status{};
         CHECK_OVRCMD(ovr_GetSessionStatus(m_ovrSession, &status));
@@ -532,7 +537,12 @@ namespace virtualdesktop_openxr {
 
     void OpenXrRuntime::initializeSystem() {
         // Query HMD properties.
+#ifdef PHANTOM_HMD
+        ovrHmdDesc hmdInfo = ovr_GetHmdDesc(m_ovrSession);
+        applyHeadsetPresetToHmdDesc(hmdInfo);
+#else
         const ovrHmdDesc hmdInfo = ovr_GetHmdDesc(m_ovrSession);
+#endif
         TraceLoggingWrite(g_traceProvider,
                           "OVR_HmdDesc",
                           TLArg((int)hmdInfo.Type, "Type"),

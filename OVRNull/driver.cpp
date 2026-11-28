@@ -754,6 +754,24 @@ namespace {
             m_hmdPose.ThePose = pose;
         }
 
+        void SetDisplay(float refreshRate,
+                        ovrSizei recommendedResolution,
+                        const ovrFovPort eyeFov[ovrEye_Count],
+                        float ipd,
+                        float cantRadians) override {
+            m_displayRate = refreshRate;
+            m_photonsTime = 1.f / m_displayRate;
+            m_recommendedResolution = recommendedResolution;
+            std::unique_lock lock(m_hmdPoseMutex);
+            for (uint32_t eye = 0; eye < ovrEye_Count; eye++) {
+                m_eyeFov[eye] = eyeFov[eye];
+                // Canted displays: each eye's view is rotated outward (left eye to the left, ie: +yaw).
+                const float yaw = eye == ovrEye_Left ? cantRadians : -cantRadians;
+                m_eyePose[eye].Orientation = OVR::Quatf(OVR::Vector3f(0, 1, 0), yaw);
+                m_eyePose[eye].Position = {(eye == ovrEye_Left ? -0.5f : 0.5f) * ipd, 0, 0};
+            }
+        }
+
         bool HasController(ovrHandType side) const override {
             std::shared_lock lock(m_controllerMutex);
             return m_controllerSides & (1 << side);

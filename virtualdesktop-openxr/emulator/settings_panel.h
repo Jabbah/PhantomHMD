@@ -1,0 +1,107 @@
+// MIT License
+//
+// Copyright(c) 2026 PhantomHMD contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#pragma once
+
+// PhantomHMD settings panel: a Dear ImGui window for the headset preset, the gaze pipeline, head input and viewer
+// options. Changes apply immediately where they can (gaze, head, outline) and are saved to settings.json; the headset
+// preset applies the next time the app starts VR.
+//
+// - Its own top-level window, like the viewer: always on top and never activated, so the game keeps keyboard focus.
+//   It is mouse-only as a result (no text entry).
+// - Its own thread, D3D11 device and swap chain, so it never touches the app's frame loop. It only renders while shown.
+// - Opened and closed with P while looking, or from the viewer's window menu. Its placement is saved in settings.json.
+
+#ifdef PHANTOM_HMD
+
+#include "emulated_gaze.h"
+#include "head_input.h"
+#include "presets.h"
+
+namespace phantomhmd {
+
+    class SettingsPanel {
+      public:
+        struct Host {
+            std::string applicationName;
+            // The preset the session is running with.
+            HeadsetPreset activePreset;
+            // nullptr when the session has no emulated eye tracker.
+            EmulatedGaze* gaze{nullptr};
+            HeadInput* head{nullptr};
+            // A one-line description of the session's view configuration.
+            std::function<std::string()> describeSession;
+        };
+
+        SettingsPanel() = default;
+        ~SettingsPanel();
+
+        SettingsPanel(const SettingsPanel&) = delete;
+        SettingsPanel& operator=(const SettingsPanel&) = delete;
+
+        // Creates the (hidden) window on its thread.
+        void Start(Host host);
+        void Stop();
+
+        // Show or hide the panel. Any thread.
+        void Toggle();
+
+      private:
+        void ThreadMain();
+        bool CreateDevice();
+        void Render();
+        void DrawContents();
+        void DrawHeadset();
+        void DrawGaze();
+        void DrawHead();
+        void ApplyDpi(float scale);
+        void SetVisible(bool visible);
+        void SavePlacement();
+        void MarkChanged();
+
+        static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+        LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+        Host m_host;
+        std::thread m_thread;
+        std::atomic<HWND> m_hwnd{nullptr};
+        std::atomic<bool> m_visible{false};
+        bool m_placed{false};
+        float m_dpiScale{1.f};
+
+        ComPtr<ID3D11Device> m_device;
+        ComPtr<ID3D11DeviceContext> m_context;
+        ComPtr<IDXGISwapChain1> m_swapchain;
+        ComPtr<ID3D11RenderTargetView> m_rtv;
+        UINT m_width{0}, m_height{0};
+        bool m_resizePending{false};
+
+        // Panel state (panel thread only).
+        std::vector<HeadsetPreset> m_presets;
+        std::string m_selectedPreset;
+        bool m_gazeEnabled{true};
+        LONGLONG m_saveDue{0};
+    };
+
+} // namespace phantomhmd
+
+#endif

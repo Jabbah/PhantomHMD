@@ -51,6 +51,8 @@ Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Rig
 - `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, centre lock, noise, saccades), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
 
+`Test-Presets.ps1 [-Presets 'name1','name2'] [-Seconds 3]` runs quadtest once per headset preset (all built-in ones, the example preset and an unknown name by default) and prints what the app saw (system name, view sizes, FOVs, frame rate) next to the runtime's log line for the preset. It selects each preset through `settings.json` and restores the file afterwards.
+
 ## Notes
 
 - Implicit API layers can change what you see: OpenXR Toolkit hides cylinder layers, and a quad-views layer may add quad views to a stereo runtime. To rule a layer out, set its `disable_environment` variable (for OpenXR Toolkit: `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`).

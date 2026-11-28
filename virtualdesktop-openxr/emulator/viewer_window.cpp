@@ -27,7 +27,8 @@
 // - Shows OVRNull's mirror texture: both eyes side by side.
 // - The client area keeps the side-by-side aspect ratio while resizing.
 // - First placement is beside the game window. Once the user moves or resizes the viewer, its placement is saved in
-//   HKCU\SOFTWARE\PhantomHMD and reused.
+//   settings.json and reused.
+// - Its window menu (right-click the title bar) opens the settings panel.
 // - The window thread is per-monitor DPI aware, so the image is not scaled by DWM on a high-DPI desktop.
 // - The window thread only pumps messages. Rendering and Present() happen on the app's frame thread, right after
 //   ovr_EndFrame(), using a flip-model swapchain that never blocks the app.
@@ -56,7 +57,8 @@ namespace virtualdesktop_openxr {
     namespace {
 
         constexpr wchar_t k_viewerClassName[] = L"PhantomHMDViewerWindow";
-        constexpr wchar_t k_viewerSettingsKey[] = L"SOFTWARE\\PhantomHMD";
+        // Window menu item that opens the settings panel (system command IDs must be below 0xF000, low 4 bits clear).
+        constexpr UINT k_settingsPanelCommand = 0x0010;
         constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
         constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         constexpr UINT_PTR k_titleTimerId = 1;
@@ -133,21 +135,15 @@ namespace virtualdesktop_openxr {
         }
 
         bool loadPlacement(RECT& rect) {
-            const wchar_t* names[] = {L"viewer_left", L"viewer_top", L"viewer_right", L"viewer_bottom"};
+            // settings.json, or the HKCU values older versions saved (as DWORDs, so negative values wrapped).
+            const char* names[] = {"viewer_left", "viewer_top", "viewer_right", "viewer_bottom"};
             LONG* values[] = {&rect.left, &rect.top, &rect.right, &rect.bottom};
             for (size_t i = 0; i < std::size(names); i++) {
-                DWORD value = 0;
-                DWORD size = sizeof(value);
-                if (RegGetValueW(HKEY_CURRENT_USER,
-                                 k_viewerSettingsKey,
-                                 names[i],
-                                 RRF_RT_REG_DWORD,
-                                 nullptr,
-                                 &value,
-                                 &size) != ERROR_SUCCESS) {
+                const float value = phantomhmd::Settings::Get().GetNumber(names[i], NAN);
+                if (std::isnan(value)) {
                     return false;
                 }
-                *values[i] = (LONG)value;
+                *values[i] = value >= 2147483648.f ? (LONG)(int64_t)(value - 4294967296.f) : (LONG)value;
             }
 
             // Reject placements that are degenerate or no longer on any monitor (eg: a monitor was unplugged).
@@ -160,12 +156,13 @@ namespace virtualdesktop_openxr {
             if (!GetWindowRect(hwnd, &rect)) {
                 return;
             }
-            const wchar_t* names[] = {L"viewer_left", L"viewer_top", L"viewer_right", L"viewer_bottom"};
+            const char* names[] = {"viewer_left", "viewer_top", "viewer_right", "viewer_bottom"};
             const LONG values[] = {rect.left, rect.top, rect.right, rect.bottom};
+            auto& settings = phantomhmd::Settings::Get();
             for (size_t i = 0; i < std::size(names); i++) {
-                const DWORD value = (DWORD)values[i];
-                RegSetKeyValueW(HKEY_CURRENT_USER, k_viewerSettingsKey, names[i], REG_DWORD, &value, sizeof(value));
+                settings.SetNumber(names[i], (float)values[i]);
             }
+            settings.Save();
             Log("Viewer placement saved: %ld,%ld %ldx%ld\n",
                 rect.left,
                 rect.top,
@@ -283,6 +280,12 @@ namespace virtualdesktop_openxr {
             m_mirrorWindowReady = true;
             // The cursor over the eye panes is the emulated gaze.
             m_emulatedGaze.SetViewerWindow(hwnd);
+
+            // The window menu opens the settings panel.
+            if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
+                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(menu, MF_STRING, k_settingsPanelCommand, L"Settings panel\tP while looking");
+            }
 
             // Show without taking focus from the app.
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -436,6 +439,13 @@ namespace virtualdesktop_openxr {
         case WM_ERASEBKGND:
             // The swapchain covers the whole client area.
             return 1;
+
+        case WM_SYSCOMMAND:
+            if ((wParam & 0xFFF0) == k_settingsPanelCommand) {
+                m_settingsPanel.Toggle();
+                return 0;
+            }
+            break;
 
         case WM_TIMER:
             if (wParam == k_titleTimerId) {
