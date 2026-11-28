@@ -38,6 +38,7 @@
 #include "emulator/presets.h"
 #include "emulator/settings.h"
 #include "emulator/settings_panel.h"
+#include "emulator/ui_mode.h"
 
 #include <RuntimeConfiguration.h>
 
@@ -678,6 +679,8 @@ namespace virtualdesktop_openxr {
         void detectApiLayers();
         // Logs the frame's composition layers whenever their structure changes (Phase 12: how a game draws its UI).
         void logLayerStructure(const XrFrameEndInfo& frameEndInfo);
+        // UI mode (emulator/ui_mode.cpp): the frame's UI layer and the viewer's eye poses.
+        void updateUiModeTarget(const std::vector<ovrLayer_Union>& layers);
         // For the first projection layer of a frame: its pixel counts, and a capture's views.
         void onProjectionLayerSubmitted(const XrCompositionLayerProjection& proj);
         void captureViewerImage(ID3D11Texture2D* backBuffer, UINT width, UINT height);

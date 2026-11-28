@@ -544,6 +544,9 @@ namespace virtualdesktop_openxr {
                 layersAllocator.push_back({});
                 layersAllocator.back().Header.Type = ovrLayerType_Disabled;
             }
+#ifdef PHANTOM_HMD
+            updateUiModeTarget(layersAllocator);
+#endif
 
 #ifdef PHANTOM_HMD
             if (m_gpuTimerPrecomposition[0]) {

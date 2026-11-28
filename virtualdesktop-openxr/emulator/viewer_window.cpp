@@ -65,6 +65,7 @@ namespace virtualdesktop_openxr {
         constexpr UINT k_settingsPanelCommand = 0x0010;
         constexpr UINT k_captureCommand = 0x0020;
         constexpr UINT k_perfHudCommand = 0x0030;
+        constexpr UINT k_uiModeCommand = 0x0040;
         // Frames in the HUD's graph.
         constexpr size_t k_hudGraphFrames = 240;
         constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
@@ -274,6 +275,7 @@ namespace virtualdesktop_openxr {
             // Make this window per-monitor DPI aware regardless of the app's own awareness, so DWM does not scale
             // (and blur) the image. Window coordinates on this thread are physical pixels.
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            phantomhmd::UiMode::MarkOwnThread();
 
             WNDCLASSEXW wndClassEx = {sizeof(wndClassEx)};
             wndClassEx.lpfnWndProc = wndProcWrapper;
@@ -337,6 +339,7 @@ namespace virtualdesktop_openxr {
             m_mirrorWindowReady = true;
             // The cursor over the eye panes is the emulated gaze.
             m_emulatedGaze.SetViewerWindow(hwnd);
+            phantomhmd::UiMode::Get().SetViewerWindow(hwnd);
 
             // The window menu opens the settings panel.
             if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
@@ -345,6 +348,7 @@ namespace virtualdesktop_openxr {
                 AppendMenuW(menu, MF_STRING, k_settingsPanelCommand, L"Settings panel");
                 AppendMenuW(menu, MF_STRING, k_captureCommand, L"Capture");
                 AppendMenuW(menu, MF_STRING, k_perfHudCommand, L"Performance HUD");
+                AppendMenuW(menu, MF_STRING, k_uiModeCommand, L"UI mode");
             }
 
             // Show without taking focus from the app.
@@ -358,6 +362,7 @@ namespace virtualdesktop_openxr {
             }
 
             m_emulatedGaze.SetViewerWindow(nullptr);
+            phantomhmd::UiMode::Get().SetViewerWindow(nullptr);
 
             // Free resources ASAP.
             {
@@ -517,7 +522,8 @@ namespace virtualdesktop_openxr {
         // Magnifier, at the cursor when it is over the viewer.
         ID3D11ShaderResourceView* loupeSource = nullptr;
         POINT cursor{};
-        if (config.magnifier && GetCursorPos(&cursor) && ScreenToClient(m_mirrorWindowHwnd, &cursor) &&
+        // The frame thread is the app's: UI mode would report the game's cursor to it.
+        if (config.magnifier && phantomhmd::UiMode::GetRealCursorPos(&cursor) && ScreenToClient(m_mirrorWindowHwnd, &cursor) &&
             cursor.x >= 0 && cursor.y >= 0 && cursor.x < (LONG)width && cursor.y < (LONG)height) {
             const uint32_t eye = cursor.x < pane.paneWidth ? 0 : 1;
             const XrVector2f cursorPoint{cursor.x + 0.5f, cursor.y + 0.5f};
@@ -700,6 +706,14 @@ namespace virtualdesktop_openxr {
             // Clicking the viewer must never take focus away from the app.
             return MA_NOACTIVATE;
 
+        case WM_SETCURSOR:
+            // A cross over the eye panes in UI mode (the game draws its own cursor on its UI).
+            if (LOWORD(lParam) == HTCLIENT && phantomhmd::UiMode::Get().IsEnabled()) {
+                SetCursor(LoadCursor(nullptr, IDC_CROSS));
+                return TRUE;
+            }
+            break;
+
         case WM_SIZING:
             constrainSizing(hwnd, wParam, reinterpret_cast<RECT*>(lParam));
             return TRUE;
@@ -738,6 +752,10 @@ namespace virtualdesktop_openxr {
             setLabel(k_settingsPanelCommand, "Settings panel", phantomhmd::Hotkey::Panel);
             setLabel(k_captureCommand, "Capture", phantomhmd::Hotkey::Capture);
             setLabel(k_perfHudCommand, "Performance HUD", phantomhmd::Hotkey::PerfHud);
+            setLabel(k_uiModeCommand, "UI mode", phantomhmd::Hotkey::UiMode);
+            CheckMenuItem(menu,
+                          k_uiModeCommand,
+                          MF_BYCOMMAND | (phantomhmd::UiMode::Get().IsEnabled() ? MF_CHECKED : MF_UNCHECKED));
             break;
         }
 
@@ -748,6 +766,10 @@ namespace virtualdesktop_openxr {
             }
             if ((wParam & 0xFFF0) == k_captureCommand) {
                 m_capture.Request();
+                return 0;
+            }
+            if ((wParam & 0xFFF0) == k_uiModeCommand) {
+                phantomhmd::UiMode::Get().Toggle();
                 return 0;
             }
             if ((wParam & 0xFFF0) == k_perfHudCommand) {
@@ -768,6 +790,10 @@ namespace virtualdesktop_openxr {
                 const std::string inspection = m_inspection.GetStatus();
                 if (!inspection.empty()) {
                     title += " - " + inspection;
+                }
+                const std::string uiMode = phantomhmd::UiMode::Get().GetStatus();
+                if (!uiMode.empty()) {
+                    title += " - " + uiMode;
                 }
                 // Only when it changed, to avoid redrawing the caption 4 times a second.
                 char current[512]{};
