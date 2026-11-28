@@ -36,6 +36,9 @@
 // Without quad views the app falls back to stereo, so it runs on any D3D12 runtime.
 //
 // Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug] [--trace-inset]
+//                     [--mismatch exposure,shift,lod,lag,shadow|all]
+// --mismatch renders the inner views deliberately different from the outer ones (brighter, turned 0.2 deg, denser
+// minor lines, the clock hand 100 ms behind, the floor shadow moved), to check a runtime's inspection tools.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -96,7 +99,7 @@ cbuffer Constants : register(b0) {
     float4 row2;  // row 2; w = eye position z
     float4 tans;  // tan of FOV left, right, up, down
     float4 tint;  // view colour; w = 1 to tint the checkerboard
-    float4 misc;  // time (s), frame number, view index, unused
+    float4 misc;  // time (s), frame number, view index, mismatches (bit mask, --mismatch; inner views only)
     float4 size;  // image width, height, unused, unused
 };
 Texture2DArray<float> labels : register(t0);
@@ -112,12 +115,15 @@ V2P vsmain(uint id : SV_VertexID) {
 }
 
 // Coverage of lines spaced `spacing` apart in v, `halfWidth` wide, anti-aliased over the pixel footprint `fw`.
+// A line thinner than a pixel is drawn one pixel wide and dimmed to its coverage, so the amount of line in an area
+// doesn't depend on the resolution (outer and inner views then match once filtered to the same resolution).
 float lines(float v, float spacing, float halfWidth, float fw) {
     float d = abs(frac(v / spacing + 0.5) - 0.5) * spacing;
     float hw = max(halfWidth, 0.5 * fw);
+    float coverage = saturate(halfWidth / max(hw, 1e-6));
     // Fade lines out where they get closer together than a few pixels, instead of letting them alias.
     float fade = saturate(2 - 8 * fw / spacing);
-    return (1 - smoothstep(hw - 0.5 * fw, hw + 0.5 * fw, d)) * fade;
+    return (1 - smoothstep(hw - 0.5 * fw, hw + 0.5 * fw, d)) * coverage * fade;
 }
 
 float segmentDistance(float2 p, float2 a, float2 b) {
@@ -142,6 +148,12 @@ float digitDistance(float2 p, uint digit) {
     return r;
 }
 
+// Deliberate inner/outer mismatches (--mismatch), for checking a runtime's inspection tools.
+static const uint kMismatchExposure = 1, kMismatchShift = 2, kMismatchLod = 4, kMismatchLag = 8, kMismatchShadow = 16;
+bool mismatch(uint kind) {
+    return ((uint)misc.w & kind) != 0;
+}
+
 float3 sky(float3 dir) {
     float yaw = degrees(atan2(dir.x, -dir.z));
     float pitch = degrees(asin(clamp(dir.y, -1, 1)));
@@ -156,7 +168,9 @@ float3 sky(float3 dir) {
 
     // Yaw lines get narrower in angle towards the poles, so scale their width to keep it constant on the sphere.
     float yawScale = max(cos(radians(pitch)), 0.05);
-    float minor = max(lines(yaw, 2, 0.04 / yawScale, fwYaw), lines(pitch, 2, 0.04, fwPitch));
+    // LOD mismatch: the minor lines are twice as dense.
+    float minorSpacing = mismatch(kMismatchLod) ? 1 : 2;
+    float minor = max(lines(yaw, minorSpacing, 0.04 / yawScale, fwYaw), lines(pitch, minorSpacing, 0.04, fwPitch));
     float major = max(lines(yaw, 10, 0.08 / yawScale, fwYaw), lines(pitch, 10, 0.08, fwPitch));
     float accent = max(lines(yaw, 360, 0.12 / yawScale, fwYaw) * step(abs(pitch), 80),
                        lines(pitch, 360, 0.12, fwPitch));
@@ -176,12 +190,20 @@ float3 floorColor(float3 hit, float distance, float3 skyColor) {
     float major = max(lines(xz.x, 1, 0.015, fw.x), lines(xz.y, 1, 0.015, fw.y));
     float3 c = lerp(base, 0.4, minor);
     c = lerp(c, 0.9, major);
+    // A soft shadow 2.5 m ahead; the shadow mismatch moves it 0.15 m to the right.
+    float2 shadowCentre = float2(mismatch(kMismatchShadow) ? 0.15 : 0, -2.5);
+    c *= lerp(0.35, 1, smoothstep(0.5, 0.8, length(xz - shadowCentre)));
     return lerp(c, skyColor, saturate((distance - 15) / 45));
 }
 
 float4 psmain(V2P i) : SV_Target {
     float2 px = i.pos.xy;
     float3 dirView = normalize(float3(lerp(tans.x, tans.y, i.uv.x), lerp(tans.z, tans.w, i.uv.y), -1));
+    if (mismatch(kMismatchShift)) {
+        // A pose error: the view is turned 0.2 deg to the left (the scene moves right).
+        const float s = sin(radians(0.2)), k = cos(radians(0.2));
+        dirView = float3(k * dirView.x + s * dirView.z, dirView.y, -s * dirView.x + k * dirView.z);
+    }
     float3 dir = float3(dot(row0.xyz, dirView), dot(row1.xyz, dirView), dot(row2.xyz, dirView));
     float3 eye = float3(row0.w, row1.w, row2.w);
 
@@ -198,10 +220,16 @@ float4 psmain(V2P i) : SV_Target {
     if (dir.z < -0.1) {
         float2 q = dir.xy / -dir.z;
         float fw = fwidth(q.x) + fwidth(q.y);
-        float a = misc.x * 6.2831853 / 4;
+        // Lag mismatch: the hand is 100 ms behind, as if from an older frame.
+        float a = (misc.x - (mismatch(kMismatchLag) ? 0.1 : 0)) * 6.2831853 / 4;
         float2 tip = 0.3 * float2(sin(a), cos(a));
         float d = min(segmentDistance(q, 0, tip) - 0.006, length(q) - 0.015);
         c = lerp(c, float3(1.0, 0.45, 0.05), 1 - smoothstep(-0.5 * fw, 0.5 * fw, d));
+    }
+
+    // Exposure mismatch: the scene is 12% brighter.
+    if (mismatch(kMismatchExposure)) {
+        c = saturate(c * 1.12);
     }
 
     // Image-space overlays (sized from the image height, so they are smaller in angle on denser views).
@@ -260,7 +288,11 @@ float4 psmain(V2P i) : SV_Target {
         bool noTint{false};
         bool debug{false};
         bool traceInset{false};
+        uint32_t mismatches{0}; // bit mask, as in the shader
     };
+
+    // --mismatch names, in the shader's bit order.
+    const char* const kMismatchNames[] = {"exposure", "shift", "lod", "lag", "shadow"};
 
     std::atomic<bool> g_quit{false};
 
@@ -327,9 +359,29 @@ float4 psmain(V2P i) : SV_Target {
                 o.debug = true;
             } else if (a == "--trace-inset") {
                 o.traceInset = true;
+            } else if (a == "--mismatch" && i + 1 < argc) {
+                // Comma-separated names, or "all".
+                std::string list = argv[++i];
+                size_t start = 0;
+                while (start <= list.size()) {
+                    const size_t end = std::min(list.find(',', start), list.size());
+                    const std::string name = list.substr(start, end - start);
+                    bool known = false;
+                    for (uint32_t k = 0; k < sizeof(kMismatchNames) / sizeof(kMismatchNames[0]); k++) {
+                        if (name == kMismatchNames[k] || name == "all") {
+                            o.mismatches |= 1u << k;
+                            known = true;
+                        }
+                    }
+                    if (!known) {
+                        printf("Unknown mismatch: %s (exposure, shift, lod, lag, shadow, all)\n", name.c_str());
+                        exit(1);
+                    }
+                    start = end + 1;
+                }
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
-                       "[--debug] [--trace-inset]\n");
+                       "[--debug] [--trace-inset] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
@@ -681,6 +733,15 @@ int main(int argc, char** argv) {
     const uint32_t viewCount = quad ? 4 : 2;
     const char* modeName = foveated ? "QUAD FOVEATED" : quad ? "QUAD FIXED" : "STEREO";
     printf("Mode: %s\n", modeName);
+    if (options.mismatches) {
+        printf("Mismatches in the inner views:");
+        for (uint32_t k = 0; k < sizeof(kMismatchNames) / sizeof(kMismatchNames[0]); k++) {
+            if (options.mismatches & (1u << k)) {
+                printf(" %s", kMismatchNames[k]);
+            }
+        }
+        printf("%s\n", quad ? "" : " (ignored: no quad views)");
+    }
 
     uint32_t n = 0;
     CHECK(xrEnumerateViewConfigurationViews(instance, systemId, viewConfig, 0, &n, nullptr));
@@ -1031,6 +1092,7 @@ int main(int argc, char** argv) {
                 c.misc[0] = time;
                 c.misc[1] = (float)(frames % 1000000);
                 c.misc[2] = (float)i;
+                c.misc[3] = quad && i >= 2 ? (float)options.mismatches : 0.f;
                 c.size[0] = (float)sc.width;
                 c.size[1] = (float)sc.height;
                 list->SetGraphicsRoot32BitConstants(0, sizeof(c) / 4, &c, 0);

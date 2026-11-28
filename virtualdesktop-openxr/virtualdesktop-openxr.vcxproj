@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <DisableFastUpToDateCheck>True</DisableFastUpToDateCheck>
@@ -576,6 +576,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClInclude Include="RuntimeConfiguration.h" />
     <ClInclude Include="trackers.h" />
     <ClInclude Include="emulator\head_input.h" />
+    <ClInclude Include="emulator\inspection.h" />
     <ClInclude Include="emulator\emulated_gaze.h" />
     <ClInclude Include="emulator\presets.h" />
     <ClInclude Include="emulator\settings.h" />
@@ -668,6 +669,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClCompile Include="emulator\viewer_window.cpp" />
     <ClCompile Include="emulator\head_input.cpp" />
     <ClCompile Include="emulator\emulated_gaze.cpp" />
+    <ClCompile Include="emulator\inspection.cpp" />
     <ClCompile Include="emulator\quad_views.cpp" />
     <ClCompile Include="emulator\presets.cpp" />
     <ClCompile Include="emulator\settings.cpp" />
@@ -727,6 +729,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ShaderType>Compute</ShaderType>
     </FxCompile>
     <FxCompile Include="emulator\QuadComposePS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="emulator\ViewerOverlayPS.hlsl">
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
   </ItemGroup>

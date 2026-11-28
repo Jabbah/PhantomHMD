@@ -32,6 +32,9 @@
 // - The window thread is per-monitor DPI aware, so the image is not scaled by DWM on a high-DPI desktop.
 // - The window thread only pumps messages. Rendering and Present() happen on the app's frame thread, right after
 //   ovr_EndFrame(), using a flip-model swapchain that never blocks the app.
+// - The inspection overlays that belong to the viewer (gaze reticle, magnifier; see inspection.h) are drawn over the
+//   mirror image there too, so they update with the app's frames. The reticle therefore shows the gaze as it was when
+//   the frame was presented, next to the inset that frame used.
 
 #include "pch.h"
 
@@ -204,6 +207,54 @@ namespace virtualdesktop_openxr {
             g_clientHeight = client.bottom;
         }
 
+        struct ViewerOverlayConstants {
+            float reticle[2][4];
+            float loupe[4];
+            float loupeSource[4];
+            float loupeMark[4];
+            float scale[4];
+        };
+
+        // Maps between an eye pane of the viewer (client pixels) and tangent space in that eye's FOV, as OVRNull draws
+        // the mirror: each eye fills its half of the client area.
+        struct PaneMapping {
+            float paneWidth;
+            float height;
+            XrFovf fov[2];
+
+            XrVector2f toClient(uint32_t eye, float tanX, float tanY) const {
+                const float left = tan(fov[eye].angleLeft), right = tan(fov[eye].angleRight);
+                const float up = tan(fov[eye].angleUp), down = tan(fov[eye].angleDown);
+                return {eye * paneWidth + (tanX - left) / (right - left) * paneWidth,
+                        (up - tanY) / (up - down) * height};
+            }
+            XrVector2f toTangent(uint32_t eye, float x, float y) const {
+                const float left = tan(fov[eye].angleLeft), right = tan(fov[eye].angleRight);
+                const float up = tan(fov[eye].angleUp), down = tan(fov[eye].angleDown);
+                return {left + (x - eye * paneWidth) / paneWidth * (right - left), up - y / height * (up - down)};
+            }
+        };
+
+        // The point on the edge of the rectangle [left, right] x [top, bottom] nearest to p.
+        XrVector2f nearestOnEdge(XrVector2f p, float left, float top, float right, float bottom) {
+            XrVector2f q{std::clamp(p.x, left, right), std::clamp(p.y, top, bottom)};
+            if (q.x == p.x && q.y == p.y) {
+                // Inside: move to the nearest side.
+                const float distances[] = {p.x - left, right - p.x, p.y - top, bottom - p.y};
+                const size_t side = std::min_element(std::begin(distances), std::end(distances)) - std::begin(distances);
+                if (side == 0) {
+                    q.x = left;
+                } else if (side == 1) {
+                    q.x = right;
+                } else if (side == 2) {
+                    q.y = top;
+                } else {
+                    q.y = bottom;
+                }
+            }
+            return q;
+        }
+
     } // namespace
 
     void OpenXrRuntime::createMirrorWindow() {
@@ -303,6 +354,8 @@ namespace virtualdesktop_openxr {
             {
                 std::unique_lock lock(m_mirrorWindowMutex);
                 m_mirrorWindowSwapchain.Reset();
+                m_mirrorSRV.Reset();
+                m_mirrorCopy.Reset();
                 m_mirrorTexture.Reset();
                 ovr_DestroyMirrorTexture(m_ovrSession, m_ovrMirrorSwapChain);
                 m_ovrMirrorSwapChain = nullptr;
@@ -368,6 +421,8 @@ namespace virtualdesktop_openxr {
         if (needNewMirror) {
             TraceLoggingWrite(g_traceProvider, "MirrorWindow", TLArg(width, "Width"), TLArg(height, "Height"));
 
+            m_mirrorSRV.Reset();
+            m_mirrorCopy.Reset();
             m_mirrorTexture.Reset();
             if (m_ovrMirrorSwapChain) {
                 ovr_DestroyMirrorTexture(m_ovrSession, m_ovrMirrorSwapChain);
@@ -397,12 +452,180 @@ namespace virtualdesktop_openxr {
         ComPtr<ID3D11Texture2D> backBuffer;
         if (SUCCEEDED(m_mirrorWindowSwapchain->GetBuffer(0, IID_PPV_ARGS(backBuffer.ReleaseAndGetAddressOf())))) {
             m_ovrSubmissionContext->CopyResource(backBuffer.Get(), m_mirrorTexture.Get());
+            drawViewerOverlays(backBuffer.Get(), width, height);
             // DO_NOT_WAIT: if the desktop compositor is behind (eg: 60 Hz desktop, 90 Hz app), drop this frame rather
             // than blocking the app's frame loop.
             m_mirrorWindowSwapchain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
         }
 
         TraceLoggingWriteStop(presentMirrorWindow, "PresentMirrorWindow");
+    }
+
+    // Called from updateMirrorWindow() (frame thread, mirror mutex held), after the mirror image was copied to the back
+    // buffer: draws the gaze reticle and the magnifier over it.
+    void OpenXrRuntime::drawViewerOverlays(ID3D11Texture2D* backBuffer, UINT width, UINT height) {
+        if (!m_viewerOverlayPS) {
+            return;
+        }
+        const phantomhmd::InspectionConfig config = m_inspection.GetConfig();
+
+        // Window coordinates as the viewer's (per-monitor DPI aware) thread sees them.
+        const DPI_AWARENESS_CONTEXT previousDpiContext =
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        auto restoreDpiContext = MakeScopeGuard([&] { SetThreadDpiAwarenessContext(previousDpiContext); });
+        const float dpiScale = std::max(1.f, GetDpiForWindow(m_mirrorWindowHwnd) / 96.f);
+
+        PaneMapping pane;
+        pane.paneWidth = width / 2.f;
+        pane.height = (float)height;
+        pane.fov[0] = m_cachedEyeFov[xr::StereoView::Left];
+        pane.fov[1] = m_cachedEyeFov[xr::StereoView::Right];
+
+        ViewerOverlayConstants constants{};
+        constants.scale[0] = dpiScale;
+        bool anything = false;
+
+        // Gaze reticle, on each eye pane (the gaze is one direction in view space; a canted eye's pane is turned).
+        XrVector2f gaze{};
+        if (config.reticle && m_emulatedGaze.IsRunning() && m_emulatedGaze.GetGaze(gaze)) {
+            for (uint32_t eye = 0; eye < xr::StereoView::Count; eye++) {
+                const float yaw = getEyeYawAngle(eye);
+                if (std::abs(gaze.x - yaw) >= (float)M_PI_2 || std::abs(gaze.y) >= (float)M_PI_2) {
+                    continue;
+                }
+                const XrVector2f centre = pane.toClient(eye, tan(gaze.x - yaw), tan(gaze.y));
+                constants.reticle[eye][0] = centre.x;
+                constants.reticle[eye][1] = centre.y;
+                constants.reticle[eye][2] = 10.f * dpiScale;
+                constants.reticle[eye][3] = 1.f;
+                anything = true;
+            }
+        }
+
+        // Magnifier, at the cursor when it is over the viewer.
+        ID3D11ShaderResourceView* loupeSource = nullptr;
+        POINT cursor{};
+        if (config.magnifier && GetCursorPos(&cursor) && ScreenToClient(m_mirrorWindowHwnd, &cursor) &&
+            cursor.x >= 0 && cursor.y >= 0 && cursor.x < (LONG)width && cursor.y < (LONG)height) {
+            const uint32_t eye = cursor.x < pane.paneWidth ? 0 : 1;
+            const XrVector2f cursorPoint{cursor.x + 0.5f, cursor.y + 0.5f};
+            XrVector2f focus = cursorPoint;
+            const QuadInspectInfo& info = m_quadInspectInfo[eye];
+            const bool quad = m_isQuadSession && info.valid && info.srv;
+
+            if (config.magnifierAtEdge && quad) {
+                // The inset's rectangle in the pane (the inner and outer views of an eye share its orientation).
+                const XrVector2f topLeft = pane.toClient(eye, tan(info.innerFov.angleLeft), tan(info.innerFov.angleUp));
+                const XrVector2f bottomRight =
+                    pane.toClient(eye, tan(info.innerFov.angleRight), tan(info.innerFov.angleDown));
+                focus = nearestOnEdge(cursorPoint, topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
+                constants.loupeMark[0] = focus.x;
+                constants.loupeMark[1] = focus.y;
+                constants.loupeMark[2] = 1.f;
+            }
+
+            if (quad) {
+                // The composited image, which covers the outer view's FOV at the inner views' pixel density.
+                const XrVector2f tangent = pane.toTangent(eye, focus.x, focus.y);
+                const float left = tan(info.outerFov.angleLeft), right = tan(info.outerFov.angleRight);
+                const float up = tan(info.outerFov.angleUp), down = tan(info.outerFov.angleDown);
+                constants.loupeSource[0] = (tangent.x - left) / (right - left) * info.size.w;
+                constants.loupeSource[1] = (up - tangent.y) / (up - down) * info.size.h;
+                constants.loupeSource[2] = (float)info.size.w;
+                constants.loupeSource[3] = (float)info.size.h;
+                loupeSource = info.srv.Get();
+            } else {
+                // Stereo: the viewer image itself, from a typeless copy of the mirror texture, so it can be read
+                // as raw (sRGB-encoded) values like the back buffer takes them.
+                if (!m_mirrorSRV) {
+                    D3D11_TEXTURE2D_DESC copyDesc;
+                    m_mirrorTexture->GetDesc(&copyDesc);
+                    copyDesc.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+                    copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    copyDesc.MiscFlags = 0;
+                    copyDesc.CPUAccessFlags = 0;
+                    copyDesc.Usage = D3D11_USAGE_DEFAULT;
+                    CHECK_HRCMD(m_ovrSubmissionDevice->CreateTexture2D(
+                        &copyDesc, nullptr, m_mirrorCopy.ReleaseAndGetAddressOf()));
+                    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+                    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+                    srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                    srvDesc.Texture2D.MipLevels = 1;
+                    CHECK_HRCMD(m_ovrSubmissionDevice->CreateShaderResourceView(
+                        m_mirrorCopy.Get(), &srvDesc, m_mirrorSRV.ReleaseAndGetAddressOf()));
+                }
+                m_ovrSubmissionContext->CopyResource(m_mirrorCopy.Get(), m_mirrorTexture.Get());
+                constants.loupeSource[0] = focus.x;
+                constants.loupeSource[1] = focus.y;
+                constants.loupeSource[2] = (float)width;
+                constants.loupeSource[3] = (float)height;
+                loupeSource = m_mirrorSRV.Get();
+            }
+
+            if (loupeSource) {
+                constants.loupe[0] = cursorPoint.x;
+                constants.loupe[1] = cursorPoint.y;
+                constants.loupe[2] = std::round(std::min(height * 0.22f, 160.f * dpiScale));
+                constants.loupe[3] = (float)config.magnifier;
+                constants.loupeMark[3] = 1.f;
+                anything = true;
+            } else {
+                constants.loupeMark[2] = 0.f;
+            }
+        }
+
+        if (!anything) {
+            return;
+        }
+
+        // For a D3D11 app, the submission context is the app's: save its state (restored at the end of xrEndFrame()).
+        if (m_d3d11Device == m_ovrSubmissionDevice && !m_d3d11ContextState) {
+            m_ovrSubmissionContext->SwapDeviceContextState(m_ovrSubmissionContextState.Get(),
+                                                           m_d3d11ContextState.ReleaseAndGetAddressOf());
+        }
+
+        D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
+        rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        ComPtr<ID3D11RenderTargetView> rtv;
+        if (FAILED(m_ovrSubmissionDevice->CreateRenderTargetView(backBuffer, &rtvDesc, rtv.GetAddressOf()))) {
+            return;
+        }
+
+        {
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            CHECK_HRCMD(m_ovrSubmissionContext->Map(m_viewerOverlayConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+            memcpy(mapped.pData, &constants, sizeof(constants));
+            m_ovrSubmissionContext->Unmap(m_viewerOverlayConstants.Get(), 0);
+        }
+
+        auto* const context = m_ovrSubmissionContext.Get();
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        context->IASetInputLayout(nullptr);
+        context->VSSetShader(m_fullQuadVS.Get(), nullptr, 0);
+        context->PSSetShader(m_viewerOverlayPS.Get(), nullptr, 0);
+        context->PSSetConstantBuffers(0, 1, m_viewerOverlayConstants.GetAddressOf());
+        context->PSSetShaderResources(0, 1, &loupeSource);
+        context->RSSetState(nullptr);
+        context->OMSetBlendState(m_viewerOverlayBlend.Get(), nullptr, 0xffffffff);
+        context->OMSetDepthStencilState(nullptr, 0);
+        context->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
+        D3D11_VIEWPORT viewport{};
+        viewport.Width = (float)width;
+        viewport.Height = (float)height;
+        viewport.MaxDepth = 1.f;
+        context->RSSetViewports(1, &viewport);
+        context->Draw(3, 0);
+
+        // Unbind everything, to avoid D3D validation errors.
+        ID3D11ShaderResourceView* const nullSRV[] = {nullptr};
+        context->PSSetShaderResources(0, 1, nullSRV);
+        ID3D11Buffer* const nullCBV[] = {nullptr};
+        context->PSSetConstantBuffers(0, 1, nullCBV);
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+        context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        context->VSSetShader(nullptr, nullptr, 0);
+        context->PSSetShader(nullptr, nullptr, 0);
     }
 
     // Runs on the viewer window thread.
@@ -453,6 +676,10 @@ namespace virtualdesktop_openxr {
                     fmt::format(RUNTIME_PRETTY_NAME " - {} ({} FPS)", m_applicationName.c_str(), g_fps.load());
                 if (m_emulatedGaze.IsRunning()) {
                     title += " - " + m_emulatedGaze.GetStatus();
+                }
+                const std::string inspection = m_inspection.GetStatus();
+                if (!inspection.empty()) {
+                    title += " - " + inspection;
                 }
                 // Only when it changed, to avoid redrawing the caption 4 times a second.
                 char current[512]{};

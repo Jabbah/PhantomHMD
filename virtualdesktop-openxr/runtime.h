@@ -31,6 +31,7 @@
 #include <hand_simulation.h>
 #include "trackers.h"
 #include "emulator/head_input.h"
+#include "emulator/inspection.h"
 #include "emulator/presets.h"
 #include "emulator/settings.h"
 #include "emulator/settings_panel.h"
@@ -668,6 +669,8 @@ namespace virtualdesktop_openxr {
         void cleanupQuadCompositorResources();
         void logInvalidPose(const char* what, uint32_t index, const XrPosef& pose) const;
         void logLocateViewsCall(XrViewConfigurationType type, uint32_t capacity, bool foveated) const;
+        // Inspection overlays drawn over the viewer's image (emulator/viewer_window.cpp).
+        void drawViewerOverlays(ID3D11Texture2D* backBuffer, UINT width, UINT height);
 #endif
 
         // visibility_mask.cpp
@@ -840,6 +843,23 @@ namespace virtualdesktop_openxr {
         SwapchainSlice m_quadCompositeOutput[xr::StereoView::Count];
         ComPtr<ID3D11PixelShader> m_quadComposePS;
         ComPtr<ID3D11Buffer> m_quadComposeConstants;
+
+        // Inspection overlays (emulator/inspection.h). The compositor records each eye's last composited image and
+        // FOVs for the viewer's magnifier.
+        phantomhmd::Inspection m_inspection;
+        struct QuadInspectInfo {
+            bool valid{false};
+            ComPtr<ID3D11ShaderResourceView> srv;
+            ovrSizei size{};
+            XrFovf outerFov{};
+            XrFovf innerFov{};
+        };
+        QuadInspectInfo m_quadInspectInfo[xr::StereoView::Count];
+        ComPtr<ID3D11PixelShader> m_viewerOverlayPS;
+        ComPtr<ID3D11Buffer> m_viewerOverlayConstants;
+        ComPtr<ID3D11BlendState> m_viewerOverlayBlend;
+        ComPtr<ID3D11Texture2D> m_mirrorCopy;
+        ComPtr<ID3D11ShaderResourceView> m_mirrorSRV;
 #endif
         ovrMirrorTexture m_ovrMirrorSwapChain{nullptr};
         ComPtr<ID3D11Texture2D> m_mirrorTexture;

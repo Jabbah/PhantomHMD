@@ -17,7 +17,8 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 | Varjo quad views (inner views composited into the viewer with an outline) | Works |
 | Emulated eye tracking: the cursor over the viewer is the gaze; the foveated inset follows it. Latency, noise, dropouts, saccades | Works |
 | Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), settings file and settings panel | Works |
-| Inspection overlays, capture, performance HUD | Planned |
+| Inspection overlays: inset tint, flicker and difference views, magnifier, gaze reticle | Works |
+| Capture, performance HUD | Planned |
 
 ## Using it
 
@@ -47,11 +48,23 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
+| While looking: **I** | Inset view: normal → tint → flicker → difference (see *Inspection* below) |
+| While looking: **M** | Magnifier: off → 2× → 4× → 8× |
+| While looking: **V** | Gaze reticle on/off |
 | While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
 
 **Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
 
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head and viewer settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
+**Inspection:** tools for finding where a quad views app renders its inner (focus) views differently from its outer (context) views. They are drawn in the viewer only; the app never sees them.
+- *Tint* colours the inset, so its area shows even where it blends in.
+- *Flicker* alternates between the composited image and the outer view alone, so whatever the inner views render differently (exposure, detail level, shadows, anti-aliasing) flickers.
+- *Difference* shows `|inner − outer|` times a gain inside the inset (and the outer view dimmed around it). The two are compared at the outer view's resolution, so the inner view's extra sharpness alone doesn't show.
+- The *magnifier* is a point-sampled loupe at the cursor. In a quad views session it reads the composited image (which has the inner views' pixel density), so 4× means 4 viewer pixels per image pixel. It can show the nearest point of the inset's edge instead of the area under the cursor.
+- The *gaze reticle* marks the emulated gaze on each eye pane.
+
+Tint, flicker and difference need quad views; the magnifier and the reticle work in stereo too.
+
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head and inspection settings, and the hotkeys. Changes made in the panel apply at once and are saved, except the preset, which applies the next time the app starts VR. Changes made with the hotkeys are not saved.
 
 ## Settings
 
@@ -74,6 +87,12 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `gaze_saccade_range` | 20 | Saccade targets within ± this many degrees |
 | `gaze_fixation` | 400 | Mean fixation time between saccades in ms |
 | `inset_outline` | 1 | Outline the quad-views inset in the viewer |
+| `inset_view` | 0 | 0 normal, 1 tint, 2 flicker, 3 difference |
+| `inset_flicker_hz` | 2 | Flicker cycles per second |
+| `inset_diff_gain` | 4 | Gain of the difference view |
+| `magnifier` | 0 | 0 off, otherwise the zoom (2 to 8) |
+| `magnifier_at_edge` | 0 | 1 magnifies the point of the inset's edge nearest the cursor |
+| `gaze_reticle` | 1 | Show the gaze reticle |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets
@@ -108,7 +127,7 @@ Your own presets are JSON files in `%LOCALAPPDATA%\PhantomHMD\presets\`, one per
 
 ## Test app
 
-[`tools/quadtest`](tools/quadtest/README.md) is a small D3D12 app that renders Varjo quad views (or stereo, when the runtime has no quad views) with a grid, per-view colours and labels, so a runtime's handling of the inner views can be checked by eye.
+[`tools/quadtest`](tools/quadtest/README.md) is a small D3D12 app that renders Varjo quad views (or stereo, when the runtime has no quad views) with a grid, per-view colours and labels, so a runtime's handling of the inner views can be checked by eye. With `--mismatch` it renders the inner views deliberately wrong, to try out the inspection tools.
 
 ## Building
 

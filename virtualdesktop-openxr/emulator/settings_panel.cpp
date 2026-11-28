@@ -393,14 +393,18 @@ namespace phantomhmd {
         if (ImGui::CollapsingHeader("Eye tracking", ImGuiTreeNodeFlags_DefaultOpen)) {
             DrawGaze();
         }
-        if (ImGui::CollapsingHeader("Head and viewer", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader("Head", ImGuiTreeNodeFlags_DefaultOpen)) {
             DrawHead();
+        }
+        if (ImGui::CollapsingHeader("Inspection (viewer only)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawInspection();
         }
         if (ImGui::CollapsingHeader("Hotkeys")) {
             ImGui::TextWrapped(
                 "Hold Right Ctrl or Mouse Back to look (mouse steers the head). While looking:\n"
                 "  W/S/A/D/E/Q move, R recentre\n"
                 "  O inset outline, P this panel\n"
+                "  I inset view, M magnifier, V gaze reticle\n"
                 "  G gaze source, L gaze lost, C lock to centre\n"
                 "  T latency, N noise, B random dropouts\n"
                 "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
@@ -619,12 +623,74 @@ namespace phantomhmd {
         if (ImGui::Button("Recentre")) {
             head->Recentre();
         }
-        changed |= ImGui::Checkbox("Quad views inset outline", &config.insetOutline);
-        HelpMarker("The outline of the inner views in the viewer (O while looking). Viewer only: the app never sees "
-                   "it.");
 
         if (changed) {
             head->SetConfig(config);
+            config.Store();
+            MarkChanged();
+        }
+    }
+
+    void SettingsPanel::DrawInspection() {
+        // The inset outline is kept with the head input (its O key predates the inspection settings).
+        if (HeadInput* head = m_host.head; head && head->IsRunning()) {
+            HeadConfig headConfig = head->GetConfig();
+            if (ImGui::Checkbox("Inset outline", &headConfig.insetOutline)) {
+                head->SetConfig(headConfig);
+                headConfig.Store();
+                MarkChanged();
+            }
+            HelpMarker("The outline of the quad views inner views (O while looking).");
+        }
+
+        Inspection* inspection = m_host.inspection;
+        if (!inspection) {
+            return;
+        }
+        InspectionConfig config = inspection->GetConfig();
+        bool changed = false;
+
+        static const char* const views[] = {"Normal", "Tint", "Flicker", "Difference"};
+        int view = (int)config.insetView;
+        if (ImGui::Combo("Inset view", &view, views, (int)std::size(views))) {
+            config.insetView = (InsetView)view;
+            changed = true;
+        }
+        HelpMarker("I while looking. Quad views only.\n"
+                   "Tint: tints the inset.\n"
+                   "Flicker: alternates between the composited image and the outer view alone, so whatever the inner "
+                   "views render differently (exposure, detail, shadows, anti-aliasing) flickers.\n"
+                   "Difference: |inner - outer| inside the inset, times the gain; the outer view dimmed outside it.");
+        if (config.insetView == InsetView::Flicker) {
+            changed |= ImGui::SliderFloat("Flicker rate", &config.flickerHz, 0.25f, 15.f, "%.2f Hz");
+        } else if (config.insetView == InsetView::Difference) {
+            changed |= ImGui::SliderFloat("Difference gain", &config.diffGain, 1.f, 64.f, "x%.0f");
+        }
+
+        bool magnifier = config.magnifier != 0;
+        if (ImGui::Checkbox("Magnifier", &magnifier)) {
+            config.magnifier = magnifier ? 4 : 0;
+            changed = true;
+        }
+        HelpMarker("M while looking (off, 2x, 4x, 8x). A point-sampled loupe at the cursor over the viewer. In a quad "
+                   "views session, the zoom is in viewer pixels per pixel of the composited image, which has the "
+                   "inner views' pixel density.");
+        if (config.magnifier) {
+            int zoom = (int)config.magnifier;
+            if (ImGui::SliderInt("Zoom", &zoom, 2, 8, "%dx")) {
+                config.magnifier = (uint32_t)zoom;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox("Magnify the nearest inset edge", &config.magnifierAtEdge);
+            HelpMarker("The loupe shows the point of the inset's edge nearest to the cursor (marked in cyan) instead "
+                       "of the area under the cursor.");
+        }
+
+        changed |= ImGui::Checkbox("Gaze reticle", &config.reticle);
+        HelpMarker("V while looking. Where the emulated gaze is, on each eye pane, as of the frame shown.");
+
+        if (changed) {
+            inspection->SetConfig(config);
             config.Store();
             MarkChanged();
         }

@@ -33,6 +33,8 @@ cbuffer config : register(b0) {
     float4 Rotation1;
     float4 Rotation2;
     float4 Outline;     // rgb, width in output pixels (0 = off)
+    float4 Inspect;     // mode (0 normal, 1 tint, 2 outer view only, 3 difference), difference gain, tint strength
+    float4 Tint;        // rgb
 };
 
 Texture2D OuterTexture : register(t0);
@@ -45,12 +47,62 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
     const float2 innerTan = innerRay.xy / max(-innerRay.z, 1e-6);
     const float2 innerUv = float2((innerTan.x - InnerTan.x) / (InnerTan.y - InnerTan.x),
                                   (innerTan.y - InnerTan.z) / (InnerTan.w - InnerTan.z));
-    // Inner uv change per output pixel, for the outline width (computed outside any branch).
+    // Inner uv change per output pixel, for the outline width and the difference filter (computed outside any branch).
+    const float2 innerUvDx = ddx(innerUv);
+    const float2 innerUvDy = ddy(innerUv);
     const float2 innerUvPerPixel = max(fwidth(innerUv), 1e-9);
+    const float2 outerUvPerPixel = float2(ddx(uv).x, ddy(uv).y);
 
     const bool inside = innerRay.z < 0 && all(innerUv >= 0) && all(innerUv <= 1);
-    float4 color = inside ? InnerTexture.SampleLevel(Sampler, innerUv * InnerUv.xy + InnerUv.zw, 0)
-                          : OuterTexture.SampleLevel(Sampler, uv * OuterUv.xy + OuterUv.zw, 0);
+    // Inspection modes (emulator/inspection.h). This image is only ever displayed in the viewer; the app never sees it.
+    const uint mode = (uint)Inspect.x;
+    const float4 outer = OuterTexture.SampleLevel(Sampler, uv * OuterUv.xy + OuterUv.zw, 0);
+    float4 color = outer;
+    if (inside && mode != 2) {
+        color = InnerTexture.SampleLevel(Sampler, innerUv * InnerUv.xy + InnerUv.zw, 0);
+        if (mode == 1) {
+            color.rgb = lerp(color.rgb, Tint.rgb, Inspect.z);
+        } else if (mode == 3) {
+            // Compare at the outer view's resolution, so that the inner view's extra detail alone doesn't show as a
+            // difference: the inner view is averaged over the footprint of each of the 4 outer view pixels around
+            // this point, and those averages are interpolated with the same weights as the outer view's sample.
+            float2 outerSize;
+            OuterTexture.GetDimensions(outerSize.x, outerSize.y);
+            const float2 texel = (uv * OuterUv.xy + OuterUv.zw) * outerSize - 0.5;
+            const float2 base = floor(texel);
+            const float2 weight = texel - base;
+            // Outer view uv per outer pixel, and inner view uv per outer view uv (from the per-output-pixel changes).
+            const float2 outerUvPerTexel = 1 / (outerSize * OuterUv.xy);
+            const float2 innerPerOuterX = innerUvDx / outerUvPerPixel.x;
+            const float2 innerPerOuterY = innerUvDy / outerUvPerPixel.y;
+            float3 innerCorner[4];
+            [unroll] for (int corner = 0; corner < 4; corner++) {
+                const float2 cornerTexel = base + float2(corner & 1, corner >> 1);
+                const float3 outerTexel = OuterTexture.Load(int3(cornerTexel, 0)).rgb;
+                // This outer pixel's centre, as an offset from this point in outer view uv.
+                const float2 centre = ((cornerTexel + 0.5) / outerSize - OuterUv.zw) / OuterUv.xy - uv;
+                float3 sum = 0;
+                bool covered = true;
+                [unroll] for (int sy = 0; sy < 3; sy++) {
+                    [unroll] for (int sx = 0; sx < 3; sx++) {
+                        const float2 offset = centre + (float2(sx, sy) - 1) / 3 * outerUvPerTexel;
+                        const float2 tap = innerUv + offset.x * innerPerOuterX + offset.y * innerPerOuterY;
+                        covered = covered && all(tap >= 0) && all(tap <= 1);
+                        sum += InnerTexture.SampleLevel(Sampler, saturate(tap) * InnerUv.xy + InnerUv.zw, 0).rgb;
+                    }
+                }
+                // Outer pixels that are only partly inside the inset aren't compared.
+                innerCorner[corner] = covered ? sum / 9 : outerTexel;
+            }
+            const float3 innerAtOuter = lerp(lerp(innerCorner[0], innerCorner[1], weight.x),
+                                             lerp(innerCorner[2], innerCorner[3], weight.x),
+                                             weight.y);
+            color.rgb = saturate(abs(innerAtOuter - outer.rgb) * Inspect.y);
+        }
+    } else if (mode == 3) {
+        // Outside the inset: the outer view, dimmed, for context.
+        color.rgb *= 0.25;
+    }
 
     if (inside && Outline.w > 0) {
         const float2 edgeDistance = min(innerUv, 1 - innerUv) / innerUvPerPixel;

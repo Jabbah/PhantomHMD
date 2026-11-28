@@ -174,6 +174,9 @@ namespace virtualdesktop_openxr {
                 m_headInput.SetGazeCommandHandler({});
             }
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
+            m_inspection.Start();
+            m_headInput.SetInspectionCommandHandler(
+                [this](phantomhmd::InspectionCommand command) { m_inspection.OnCommand(command); });
             m_headInput.Start();
 
             phantomhmd::SettingsPanel::Host panelHost;
@@ -181,6 +184,7 @@ namespace virtualdesktop_openxr {
             panelHost.activePreset = m_headsetPreset;
             panelHost.gaze = m_eyeTrackingType == EyeTracking::Emulated ? &m_emulatedGaze : nullptr;
             panelHost.head = &m_headInput;
+            panelHost.inspection = &m_inspection;
             panelHost.describeSession = [this]() -> std::string {
                 if (m_sessionState == XR_SESSION_STATE_IDLE || m_sessionState == XR_SESSION_STATE_READY) {
                     return "(not running)";

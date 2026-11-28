@@ -22,9 +22,9 @@
 
 #pragma once
 
-// PhantomHMD settings panel: a Dear ImGui window for the headset preset, the gaze pipeline, head input and viewer
-// options. Changes apply immediately where they can (gaze, head, outline) and are saved to settings.json; the headset
-// preset applies the next time the app starts VR.
+// PhantomHMD settings panel: a Dear ImGui window for the headset preset, the gaze pipeline, head input and the
+// inspection overlays. Changes apply immediately where they can (gaze, head, inspection) and are saved to
+// settings.json; the headset preset applies the next time the app starts VR.
 //
 // - Its own top-level window, like the viewer: always on top and never activated, so the game keeps keyboard focus.
 //   It is mouse-only as a result (no text entry).
@@ -35,6 +35,7 @@
 
 #include "emulated_gaze.h"
 #include "head_input.h"
+#include "inspection.h"
 #include "presets.h"
 
 namespace phantomhmd {
@@ -48,6 +49,7 @@ namespace phantomhmd {
             // nullptr when the session has no emulated eye tracker.
             EmulatedGaze* gaze{nullptr};
             HeadInput* head{nullptr};
+            Inspection* inspection{nullptr};
             // A one-line description of the session's view configuration.
             std::function<std::string()> describeSession;
         };
@@ -73,6 +75,7 @@ namespace phantomhmd {
         void DrawHeadset();
         void DrawGaze();
         void DrawHead();
+        void DrawInspection();
         void ApplyDpi(float scale);
         void SetVisible(bool visible);
         void SavePlacement();

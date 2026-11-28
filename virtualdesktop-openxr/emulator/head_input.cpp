@@ -70,6 +70,9 @@ namespace phantomhmd {
         constexpr DWORD k_scanT = 0x14;
         constexpr DWORD k_scanN = 0x31;
         constexpr DWORD k_scanB = 0x30;
+        constexpr DWORD k_scanI = 0x17;
+        constexpr DWORD k_scanM = 0x32;
+        constexpr DWORD k_scanV = 0x2F;
 
         float GetSetting(const char* name, float defaultValue) {
             return Settings::Get().GetNumber(name, defaultValue);
@@ -231,7 +234,7 @@ namespace phantomhmd {
 
         Log("Head input: hold Mouse Back or Right Ctrl to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
             "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre, O to toggle the inset "
-            "outline and P to open the settings panel\n",
+            "outline, I/M/V for the inspection overlays and P to open the settings panel\n",
             m_radiansPerPixel.load() * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
             m_metersPerSecond.load());
@@ -378,6 +381,15 @@ namespace phantomhmd {
         case k_scanP:
             letterKey = PanelKey;
             break;
+        case k_scanI:
+            letterKey = InsetViewKey;
+            break;
+        case k_scanM:
+            letterKey = MagnifierKey;
+            break;
+        case k_scanV:
+            letterKey = ReticleKey;
+            break;
         case k_scanG:
             letterKey = GazeSourceKey;
             break;
@@ -422,6 +434,16 @@ namespace phantomhmd {
                 if (letterKey == PanelKey) {
                     if (firstPress && m_panelToggleHandler) {
                         m_panelToggleHandler();
+                    }
+                    return true;
+                }
+                if (letterKey >= InsetViewKey && letterKey <= ReticleKey) {
+                    if (firstPress && m_inspectionCommandHandler) {
+                        static constexpr InspectionCommand commands[] = {InspectionCommand::CycleInsetView,
+                                                                         InspectionCommand::CycleMagnifier,
+                                                                         InspectionCommand::ToggleReticle};
+                        static_assert(std::size(commands) == GazeSourceKey - InsetViewKey);
+                        m_inspectionCommandHandler(commands[letterKey - InsetViewKey]);
                     }
                     return true;
                 }

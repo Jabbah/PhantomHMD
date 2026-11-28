@@ -35,9 +35,10 @@
 // - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
 //   the look keys are always swallowed while the hooks are installed, so they never reach the game.
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
-//   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel, and
-//   G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those keys are only taken while looking (a key keeps going to whoever got its press until it is
-//   released), so the game still gets them the rest of the time.
+//   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel,
+//   I/M/V are inspection commands (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
+//   keys are only taken while looking (a key keeps going to whoever got its press until it is released), so the game
+//   still gets them the rest of the time.
 // - Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
 //     look_sensitivity  millidegrees per pixel of cursor movement (default 150)
 //     look_invert_y     1 to invert pitch (default 0)
@@ -47,6 +48,7 @@
 #ifdef PHANTOM_HMD
 
 #include "emulated_gaze.h"
+#include "inspection.h"
 
 namespace phantomhmd {
 
@@ -97,6 +99,11 @@ namespace phantomhmd {
             m_gazeCommandHandler = std::move(handler);
         }
 
+        // Receives the inspection command keys, on the hook thread. Set before Start().
+        void SetInspectionCommandHandler(std::function<void(InspectionCommand)> handler) {
+            m_inspectionCommandHandler = std::move(handler);
+        }
+
         // Receives the settings panel key (P while looking), on the hook thread. Set before Start().
         void SetPanelToggleHandler(std::function<void()> handler) {
             m_panelToggleHandler = std::move(handler);
@@ -109,6 +116,9 @@ namespace phantomhmd {
             RecentreKey = MoveKeyCount,
             OutlineKey,
             PanelKey,
+            InsetViewKey,
+            MagnifierKey,
+            ReticleKey,
             GazeSourceKey,
             GazeLossKey,
             GazeCentreKey,
@@ -154,6 +164,7 @@ namespace phantomhmd {
         std::atomic<bool> m_lookingPublic{false};
         std::function<void(GazeCommand)> m_gazeCommandHandler;
         std::function<void()> m_panelToggleHandler;
+        std::function<void(InspectionCommand)> m_inspectionCommandHandler;
 
         // Head state (shared with the frame thread).
         std::mutex m_poseMutex;

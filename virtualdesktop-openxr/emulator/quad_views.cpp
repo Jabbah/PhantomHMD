@@ -36,6 +36,7 @@
 #include "utils.h"
 
 #include "QuadComposePS.h"
+#include "ViewerOverlayPS.h"
 
 namespace virtualdesktop_openxr {
 
@@ -53,6 +54,8 @@ namespace virtualdesktop_openxr {
 
         constexpr float k_outlineColor[3] = {1.f, 0.f, 1.f};
         constexpr float k_outlineWidth = 2.f;
+        constexpr float k_tintColor[3] = {0.f, 1.f, 0.4f};
+        constexpr float k_tintStrength = 0.3f;
 
         struct QuadComposePSConstants {
             float outerTan[4];
@@ -61,6 +64,8 @@ namespace virtualdesktop_openxr {
             float innerUv[4];
             float rotation[3][4];
             float outline[4];
+            float inspect[4];
+            float tint[4];
         };
 
         // An inner FOV of the given fraction of the outer one, centred on the given direction (angles, radians) and
@@ -215,10 +220,34 @@ namespace virtualdesktop_openxr {
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         CHECK_HRCMD(m_ovrSubmissionDevice->CreateBuffer(&desc, nullptr, m_quadComposeConstants.ReleaseAndGetAddressOf()));
         setDebugName(m_quadComposeConstants.Get(), "Quad Compose Constants");
+
+        // The viewer's inspection overlays (emulator/viewer_window.cpp).
+        CHECK_HRCMD(m_ovrSubmissionDevice->CreatePixelShader(
+            g_ViewerOverlayPS, sizeof(g_ViewerOverlayPS), nullptr, m_viewerOverlayPS.ReleaseAndGetAddressOf()));
+        setDebugName(m_viewerOverlayPS.Get(), "Viewer Overlay PS");
+        desc.ByteWidth = 6 * 4 * sizeof(float);
+        CHECK_HRCMD(
+            m_ovrSubmissionDevice->CreateBuffer(&desc, nullptr, m_viewerOverlayConstants.ReleaseAndGetAddressOf()));
+        setDebugName(m_viewerOverlayConstants.Get(), "Viewer Overlay Constants");
+        D3D11_BLEND_DESC blendDesc{};
+        blendDesc.RenderTarget[0].BlendEnable = TRUE;
+        blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+        blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN |
+                                                          D3D11_COLOR_WRITE_ENABLE_BLUE;
+        CHECK_HRCMD(m_ovrSubmissionDevice->CreateBlendState(&blendDesc, m_viewerOverlayBlend.ReleaseAndGetAddressOf()));
     }
 
     void OpenXrRuntime::cleanupQuadCompositorResources() {
+        for (auto& info : m_quadInspectInfo) {
+            info = {};
+        }
         for (auto& output : m_quadCompositeOutput) {
+            output.srvs.clear();
             output.rtvs.clear();
             output.images.clear();
             if (output.ovrSwapchain) {
@@ -228,6 +257,9 @@ namespace virtualdesktop_openxr {
         }
         m_quadComposePS.Reset();
         m_quadComposeConstants.Reset();
+        m_viewerOverlayPS.Reset();
+        m_viewerOverlayConstants.Reset();
+        m_viewerOverlayBlend.Reset();
     }
 
     void OpenXrRuntime::ensureQuadCompositeOutput(uint32_t eye, const ovrSizei& size, bool isSRGB) {
@@ -240,6 +272,8 @@ namespace virtualdesktop_openxr {
             if (desc.Width == size.w && desc.Height == size.h && descIsSRGB == isSRGB) {
                 return;
             }
+            m_quadInspectInfo[eye] = {};
+            output.srvs.clear();
             output.rtvs.clear();
             output.images.clear();
             ovr_DestroyTextureSwapChain(m_ovrSession, output.ovrSwapchain);
@@ -368,6 +402,28 @@ namespace virtualdesktop_openxr {
 
         const bool outline = m_headInput.IsInsetOutlineEnabled();
 
+        // Inspection (emulator/inspection.h). Flicker shows the outer view alone for the second half of each cycle.
+        const phantomhmd::InspectionConfig inspection = m_inspection.GetConfig();
+        uint32_t inspectMode = 0;
+        switch (inspection.insetView) {
+        case phantomhmd::InsetView::Tint:
+            inspectMode = 1;
+            break;
+        case phantomhmd::InsetView::Flicker: {
+            LARGE_INTEGER now{}, frequency{};
+            QueryPerformanceCounter(&now);
+            QueryPerformanceFrequency(&frequency);
+            const double cycles = (double)now.QuadPart / frequency.QuadPart * inspection.flickerHz;
+            inspectMode = cycles - std::floor(cycles) >= 0.5 ? 2 : 0;
+            break;
+        }
+        case phantomhmd::InsetView::Difference:
+            inspectMode = 3;
+            break;
+        default:
+            break;
+        }
+
         for (uint32_t eye = 0; eye < xr::StereoView::Count; eye++) {
             const XrCompositionLayerProjectionView& outerView = proj.views[eye];
             const XrCompositionLayerProjectionView& innerView = proj.views[eye + xr::StereoView::Count];
@@ -439,6 +495,13 @@ namespace virtualdesktop_openxr {
                     constants.outline[3] = k_outlineWidth;
                 }
 
+                constants.inspect[0] = (float)inspectMode;
+                constants.inspect[1] = inspection.diffGain;
+                constants.inspect[2] = k_tintStrength;
+                constants.tint[0] = k_tintColor[0];
+                constants.tint[1] = k_tintColor[1];
+                constants.tint[2] = k_tintColor[2];
+
                 D3D11_MAPPED_SUBRESOURCE mapped;
                 CHECK_HRCMD(context->Map(m_quadComposeConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
                 memcpy(mapped.pData, &constants, sizeof(constants));
@@ -460,6 +523,30 @@ namespace virtualdesktop_openxr {
             context->OMSetRenderTargets(0, nullptr, nullptr);
 
             CHECK_OVRCMD(ovr_CommitTextureSwapChain(m_ovrSession, output.ovrSwapchain));
+
+            // For the viewer's magnifier (viewer_window.cpp).
+            {
+                if (output.srvs.size() < output.images.size()) {
+                    output.srvs.resize(output.images.size());
+                }
+                if (!output.srvs[imageIndex]) {
+                    // Raw values (sRGB-encoded when the image is sRGB), as the viewer's swapchain takes them.
+                    D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+                    srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+                    srvDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                    srvDesc.Texture2D.MipLevels = 1;
+                    CHECK_HRCMD(m_ovrSubmissionDevice->CreateShaderResourceView(
+                        output.images[imageIndex].Get(), &srvDesc, output.srvs[imageIndex].ReleaseAndGetAddressOf()));
+                    setDebugName(output.srvs[imageIndex].Get(),
+                                 fmt::format("Quad Composite SRV[{}, {}]", eye, imageIndex));
+                }
+                auto& info = m_quadInspectInfo[eye];
+                info.srv = output.srvs[imageIndex];
+                info.size = size;
+                info.outerFov = outerView.fov;
+                info.innerFov = innerView.fov;
+                info.valid = true;
+            }
 
             // The composited image covers the outer view's FOV from the outer view's pose, which the layer already has.
             layer.ColorTexture[eye] = output.ovrSwapchain;

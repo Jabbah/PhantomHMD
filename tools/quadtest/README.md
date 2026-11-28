@@ -9,7 +9,8 @@ It uses quad views when the runtime offers them, with foveated rendering when th
 Each view is ray-cast from its own pose and FOV in a pixel shader. The same world therefore comes out of every view exactly, and an inner view placed wrongly by the runtime shows up as broken lines at the edge of the inset.
 
 - **Sky:** latitude/longitude lines (thin every 2°, bright every 10°, yellow for the horizon and straight ahead) over a 10° checkerboard. The checkerboard is tinted with the view's colour: 0 red, 1 green, 2 blue, 3 amber.
-- **Floor:** 1.6 m below the start position, with lines every 1 m and 0.25 m.
+- **Floor:** 1.6 m below the start position, with lines every 1 m and 0.25 m, and a soft round shadow 2.5 m ahead.
+- Lines thinner than a pixel are drawn one pixel wide and dimmed to their coverage, so a view's resolution doesn't change how much line there is in an area (outer and inner views then match once filtered to the same resolution).
 - **Clock hand:** straight ahead on the horizon, turning once every 4 s. If the runtime pairs inner and outer views from different frames, the hand breaks at the seam.
 - **Per view, in image space:**
   - a border in the view's colour;
@@ -44,12 +45,15 @@ tools\quadtest\bin\quadtest.exe
 | `--no-tint` | Don't tint the checkerboard per view |
 | `--debug` | Enable the D3D12 debug layer and print its warnings and errors |
 | `--trace-inset` | Print the left inner view's centre (degrees) with a QPC timestamp each time it moves, to measure gaze latency |
+| `--mismatch <list>` | Render the inner views deliberately different from the outer ones, to check inspection tools. Comma-separated: `exposure` (12% brighter), `shift` (turned 0.2° left), `lod` (minor lines every 1° instead of 2°), `lag` (clock hand 100 ms behind), `shadow` (floor shadow moved 0.15 m), or `all` |
 
 `Test-QuadTest.ps1 [-Seconds 8] [-Out quadtest.png] [-QuadArgs '--no-layers']` runs it on this repo's PhantomHMD build and saves a capture of the viewer window to `bin\`.
 
 Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run:
 - `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, centre lock, noise, saccades), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
+
+`Test-Inspection.ps1 [-Cases 'tint','diff-all'] [-Seconds 5]` checks PhantomHMD's inspection overlays: it runs quadtest once per case (normal, tint, difference with and without mismatches, flicker, the magnifier at the cursor and at the inset edge, the reticle, the magnifier in stereo), with the overlay selected through `settings.json` (restored afterwards), and saves a capture of the viewer per case to `bin\inspect-<case>.png`. It moves the cursor, so leave the mouse alone while it runs.
 
 `Test-Presets.ps1 [-Presets 'name1','name2'] [-Seconds 3]` runs quadtest once per headset preset (all built-in ones, the example preset and an unknown name by default) and prints what the app saw (system name, view sizes, FOVs, frame rate) next to the runtime's log line for the preset. It selects each preset through `settings.json` and restores the file afterwards.
 
