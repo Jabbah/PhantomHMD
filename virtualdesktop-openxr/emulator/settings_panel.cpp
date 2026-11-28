@@ -714,7 +714,7 @@ namespace phantomhmd {
         }
         HelpMarker(fmt::format("The mouse over the viewer drives the app's menus: where the cursor points on the "
                                "UI layer, the app is told its cursor is, and clicks and the wheel go to it ({}). "
-                               "Off when a session starts.",
+                               "On by default, and remembered.",
                                DescribeHotkey(Hotkey::UiMode))
                        .c_str());
         if (const std::string status = UiMode::Get().GetStatus(); !status.empty()) {

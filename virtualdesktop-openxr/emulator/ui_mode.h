@@ -35,7 +35,8 @@
 //       game's SetCursorPos() is ignored.
 //   Off the UI layer, the game's cursor stays at the last point. Outside the viewer, nothing is changed.
 // - PhantomHMD's own threads read the real cursor (MarkOwnThread(), GetRealCursorPos()).
-// - Toggled with U while looking, from the viewer's window menu or in the settings panel. Off when a session starts.
+// - Toggled with U while looking, from the viewer's window menu or in the settings panel. On by default; the state is
+//   saved (settings.json ui_mode, default 1) and a session starts with it.
 // - Not handled: the inset view and the magnifier (the mapping assumes the normal view), and games that read the
 //   mouse only through Raw Input or DirectInput (their own cursor moves by relative motion instead).
 
@@ -66,13 +67,14 @@ namespace phantomhmd {
       public:
         static UiMode& Get();
 
-        // Session start/end: installs and removes the detours. UI mode starts off.
+        // Session start/end: installs and removes the detours. UI mode starts as ui_mode says (default on).
         void Start();
         void Stop();
 
         bool IsEnabled() const {
             return m_enabled.load();
         }
+        // Also saves it to settings.json.
         void SetEnabled(bool enabled);
         void Toggle() {
             SetEnabled(!IsEnabled());

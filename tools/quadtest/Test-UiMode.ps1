@@ -1,6 +1,7 @@
 # Scripted check of UI mode (Phase 12): runs quadtest --ui (a 960x540 window mirrored as a 1.0 x 0.5625 m quad 1 m
-# ahead) on this repo's PhantomHMD build, turns UI mode on (Right Ctrl + U), points at the UI through the viewer's
-# eye panes, clicks and scrolls, then prints what the window got next to what was expected.
+# ahead) on this repo's PhantomHMD build with ui_mode unset (UI mode on by default), points at the UI through the
+# viewer's eye panes, toggles UI mode (Right Ctrl + U), clicks and scrolls, then prints what the window got next to
+# what was expected, and the ui_mode saved. settings.json is restored afterwards.
 # Usage: Test-UiMode.ps1 [-Runtime <manifest>]
 # The cursor is moved and keys are pressed by this script: don't touch the mouse or keyboard while it runs.
 param([string]$Runtime = '')
@@ -61,6 +62,11 @@ function Restore-Settings {
 }
 $p = $null
 try {
+# Start from the default: no ui_mode in settings.json.
+$settings = if ($originalSettings) { $originalSettings | ConvertFrom-Json } else { [pscustomobject]@{} }
+$settings.PSObject.Properties.Remove('ui_mode')
+New-Item -ItemType Directory -Force (Split-Path $settingsFile) | Out-Null
+[IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4))
 $p = Start-Process $exe -ArgumentList @('--seconds', 22, '--ui') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
 $start = Get-Date
 $marks = @()
@@ -91,10 +97,12 @@ function Wheel { [UiTestWin]::mouse_event(0x800, 0, 0, 120, [UIntPtr]::Zero) }
 
 # The default preset: FOV +-57.5 deg, IPD 63 mm, head at the origin. Left pane centre: the left eye's straight-ahead
 # ray hits the UI at x = -0.0315 m, so u = 0.4685 -> 449,270 in the 960x540 window.
-Move-ToPane 0 0.5 0.5;   Stamp 'UI mode off, left pane centre (expect nothing sent)'; Start-Sleep -Milliseconds 800
-Send-UiModeKey;          Stamp 'Right Ctrl + U: UI mode on'; Start-Sleep -Milliseconds 400
 Move-ToPane 0 0.5 0.51;  Start-Sleep -Milliseconds 50
-Move-ToPane 0 0.5 0.5;   Stamp 'left pane centre (expect 449,270)'; Start-Sleep -Milliseconds 800
+Move-ToPane 0 0.5 0.5;   Stamp 'ui_mode missing (default on): left pane centre (expect 449,270)'; Start-Sleep -Milliseconds 800
+Send-UiModeKey;          Stamp 'Right Ctrl + U: UI mode off'; Start-Sleep -Milliseconds 400
+Move-ToPane 0 0.6 0.55;  Stamp 'left pane u=0.6 v=0.55 (expect nothing sent)'; Start-Sleep -Milliseconds 800
+Click;                   Stamp 'click (expect nothing sent)'; Start-Sleep -Milliseconds 500
+Send-UiModeKey;          Stamp 'Right Ctrl + U: UI mode on'; Start-Sleep -Milliseconds 400
 Move-ToPane 1 0.5 0.5;   Stamp 'right pane centre (expect 510,270)'; Start-Sleep -Milliseconds 800
 Move-ToPane 0 0.6 0.55;  Stamp 'left pane u=0.6 v=0.55 (expect 751,420)'; Start-Sleep -Milliseconds 800
 Click;                   Stamp 'click (expect left down/up at 751,420)'; Start-Sleep -Milliseconds 500
@@ -103,11 +111,12 @@ Move-ToPane 0 0.5 0.9;   Stamp 'left pane v=0.9, below the UI (expect no move, G
 Click;                   Stamp 'click off the UI (expect nothing sent)'; Start-Sleep -Milliseconds 500
 Move-To ($o.X + 20) ($o.Y - 60); Stamp 'outside the viewer (expect GetCursorPos real)'; Start-Sleep -Milliseconds 800
 Move-ToPane 0 0.5 0.5;   Stamp 'left pane centre again (expect 449,270)'; Start-Sleep -Milliseconds 800
-Send-UiModeKey;          Stamp 'Right Ctrl + U: UI mode off'; Start-Sleep -Milliseconds 400
+Send-UiModeKey;          Stamp 'Right Ctrl + U: UI mode off (saved as ui_mode 0)'; Start-Sleep -Milliseconds 400
 Move-ToPane 0 0.6 0.55;  Stamp 'left pane u=0.6 v=0.55 (expect nothing sent)'; Start-Sleep -Milliseconds 800
 $p.WaitForExit(30000) | Out-Null
 } finally {
     if ($p -and -not $p.HasExited) { $p.WaitForExit(30000) | Out-Null }
+    $savedUiMode = (Get-Content $settingsFile -Raw | ConvertFrom-Json).ui_mode
     Restore-Settings
 }
 $marks
@@ -115,3 +124,4 @@ $marks
 Get-Content $log | Where-Object { $_ -match '^ui:|FAILED' }
 ''
 Get-Content (Join-Path $env:LOCALAPPDATA 'PhantomHMD\OpenXR.log') | Where-Object { $_ -match 'UI mode' }
+"ui_mode saved at the end: $savedUiMode (expect 0)"

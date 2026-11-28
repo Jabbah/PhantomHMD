@@ -27,6 +27,7 @@
 #include "ui_mode.h"
 #include "log.h"
 #include "runtime.h"
+#include "settings.h"
 #include "utils.h"
 
 namespace phantomhmd {
@@ -181,7 +182,8 @@ namespace phantomhmd {
         if (m_started.exchange(true)) {
             return;
         }
-        m_enabled = false;
+        m_enabled = Settings::Get().GetNumber("ui_mode", 1.f) != 0.f;
+        Log("UI mode: %s at start (ui_mode)\n", m_enabled ? "on" : "off");
         {
             std::unique_lock lock(m_mutex);
             m_target = {};
@@ -207,7 +209,9 @@ namespace phantomhmd {
         if (!m_started.exchange(false)) {
             return;
         }
-        SetEnabled(false);
+        // Not saved: the next session starts as this one was left.
+        m_enabled = false;
+        EndOverride();
         virtualdesktop_openxr::utils::DetourDllDetach(
             "user32.dll", "SetCursorPos", hooked_SetCursorPos, original_SetCursorPos);
         virtualdesktop_openxr::utils::DetourDllDetach(
@@ -226,6 +230,8 @@ namespace phantomhmd {
         if (!enabled) {
             EndOverride();
         }
+        Settings::Get().SetNumber("ui_mode", enabled ? 1.f : 0.f);
+        Settings::Get().Save();
         UiTarget target;
         {
             std::unique_lock lock(m_mutex);

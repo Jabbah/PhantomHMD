@@ -85,7 +85,7 @@ When the game starts VR, the **viewer** opens: each eye's view side by side, in 
 
 **Eye gaze:** the cursor over an eye of the viewer is where the eyes look; the foveated inset follows it. Outside the viewer, and while looking around, the gaze stays where it was.
 
-**Menus (UI mode):** press **U** while looking (or use the viewer's window menu, or the panel) and the mouse over the viewer drives the game's VR menus: point at a menu in the viewer and click or scroll. See *UI mode* below.
+**Menus (UI mode):** the mouse over the viewer drives the game's VR menus: point at a menu in the viewer and click or scroll. It is on by default; **U** while looking (or the viewer's window menu, or the panel) turns it off and on, and the choice is remembered. See *UI mode* below.
 
 The viewer's title shows the frame rate and the gaze state. Its window menu (right-click its title bar) opens the settings panel, takes a capture and turns the performance HUD on or off. The log is `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
 
@@ -193,7 +193,7 @@ The images are copied on the GPU in the frame the capture is taken and written b
 - the pixels the app renders per frame, and for quad views, what stereo views covering the outer FOV at the inner views' pixel density would take;
 - the OpenXR API layers loaded. If OpenXR Toolkit or Quad-Views-Foveated is loaded, a warning shows (for 20 seconds after the session starts while the HUD is off).
 
-**UI mode:** for games that draw their VR menus as a quad (or cylinder) layer showing the same UI as the game's desktop window. The game's largest quad or cylinder layer is taken to be its UI, with the window's client area mapped onto it edge to edge. With UI mode on, the cursor over an eye pane of the viewer is traced through that eye's view to the UI layer, and where it hits, the game is told its cursor is at the matching point of its window: its `GetCursorPos()` and `GetCursorInfo()` return that point, and mouse moves, clicks and the wheel are sent to its window there (the clicks don't reach the viewer). The game draws its own cursor on its UI, so it shows up under the pointer in the viewer, which shows a cross. Below or beside the UI, the game's cursor stays where it last was and clicks do nothing; outside the viewer, the mouse works as usual. The gaze keeps following the cursor. UI mode is off when a session starts; the viewer's title shows when it is on and whether the cursor is on the UI. It assumes the normal inset view (not the magnifier).
+**UI mode:** for games that draw their VR menus as a quad (or cylinder) layer showing the same UI as the game's desktop window. The game's largest quad or cylinder layer is taken to be its UI, with the window's client area mapped onto it edge to edge. With UI mode on, the cursor over an eye pane of the viewer is traced through that eye's view to the UI layer, and where it hits, the game is told its cursor is at the matching point of its window: its `GetCursorPos()` and `GetCursorInfo()` return that point, and mouse moves, clicks and the wheel are sent to its window there (the clicks don't reach the viewer). The game draws its own cursor on its UI, so it shows up under the pointer in the viewer, which shows a cross. Below or beside the UI, the game's cursor stays where it last was and clicks do nothing; outside the viewer, the mouse works as usual. The gaze keeps following the cursor. UI mode is on by default and remembered between sessions (`ui_mode` in `settings.json`, 1 or 0); the viewer's title shows when it is on and whether the cursor is on the UI. It assumes the normal inset view (not the magnifier).
 
 **Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
 
@@ -231,6 +231,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `capture_folder` | `Pictures\PhantomHMD` | Where captures go |
 | `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
 | `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
+| `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets
