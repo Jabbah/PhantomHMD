@@ -51,6 +51,9 @@ namespace phantomhmd {
         // Writes settings.json if anything changed since the last save.
         void Save();
 
+        // The settings as JSON (including changes not saved yet).
+        std::string Serialize();
+
       private:
         Settings() = default;
         void LoadLocked();

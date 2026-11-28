@@ -37,7 +37,8 @@
 //   Ctrl only when it goes down while the app has the focus (it then doesn't reach the game either).
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
 //   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel,
-//   I/M/V are inspection commands (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
+//   X takes a capture (see capture.h), H toggles the performance HUD (see perf_hud.h), I/M/V are inspection commands
+//   (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
 //   keys are only taken while looking (a key keeps going to whoever got its press until it is released), so the game
 //   still gets them the rest of the time.
 // - Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
@@ -53,6 +54,12 @@
 #include "inspection.h"
 
 namespace phantomhmd {
+
+    // Commands from the hotkeys for the capture and the performance HUD.
+    enum class ToolCommand {
+        Capture,
+        TogglePerfHud,
+    };
 
     struct HeadConfig {
         float sensitivity{150};  // millidegrees per pixel
@@ -107,6 +114,11 @@ namespace phantomhmd {
             m_inspectionCommandHandler = std::move(handler);
         }
 
+        // Receives the capture and HUD keys (X and H while looking), on the hook thread. Set before Start().
+        void SetToolCommandHandler(std::function<void(ToolCommand)> handler) {
+            m_toolCommandHandler = std::move(handler);
+        }
+
         // Receives the settings panel key (P while looking), on the hook thread. Set before Start().
         void SetPanelToggleHandler(std::function<void()> handler) {
             m_panelToggleHandler = std::move(handler);
@@ -119,6 +131,8 @@ namespace phantomhmd {
             RecentreKey = MoveKeyCount,
             OutlineKey,
             PanelKey,
+            CaptureKey,
+            PerfHudKey,
             InsetViewKey,
             MagnifierKey,
             ReticleKey,
@@ -171,6 +185,7 @@ namespace phantomhmd {
         std::atomic<bool> m_lookingPublic{false};
         std::function<void(GazeCommand)> m_gazeCommandHandler;
         std::function<void()> m_panelToggleHandler;
+        std::function<void(ToolCommand)> m_toolCommandHandler;
         std::function<void(InspectionCommand)> m_inspectionCommandHandler;
 
         // Head state (shared with the frame thread).

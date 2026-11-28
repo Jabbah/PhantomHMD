@@ -114,6 +114,9 @@ namespace phantomhmd {
         // The gaze after the pipeline, as angles in view space (radians; x to the right, y up, like XrFovf angles)
         // and the age of the sample in seconds. False when the gaze is lost or the tracker isn't running.
         bool GetGaze(XrVector2f& angles, double* ageSeconds = nullptr) const;
+        // The raw gaze (the cursor or the saccade generator, before latency, noise, loss and holds), as the last
+        // sample took it. False when it was invalid (eg: the cursor outside the panes with "outside" set to lost).
+        bool GetRawGaze(XrVector2f& angles) const;
 
         void OnCommand(GazeCommand command);
 

@@ -291,6 +291,7 @@ float4 psmain(V2P i) : SV_Target {
         bool debug{false};
         bool traceInset{false};
         bool atlas{false};
+        bool floatFormat{false};
         uint32_t mismatches{0}; // bit mask, as in the shader
     };
 
@@ -364,6 +365,8 @@ float4 psmain(V2P i) : SV_Target {
                 o.traceInset = true;
             } else if (a == "--atlas") {
                 o.atlas = true;
+            } else if (a == "--float") {
+                o.floatFormat = true;
             } else if (a == "--mismatch" && i + 1 < argc) {
                 // Comma-separated names, or "all".
                 std::string list = argv[++i];
@@ -386,7 +389,7 @@ float4 psmain(V2P i) : SV_Target {
                 }
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
-                       "[--debug] [--trace-inset] [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
+                       "[--debug] [--trace-inset] [--atlas] [--float] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
@@ -842,6 +845,14 @@ int main(int argc, char** argv) {
         for (auto f : formats) {
             if (f == preferred) {
                 g_format = preferred;
+            }
+        }
+    }
+    // --float: a half-float swapchain (linear values), as HDR renderers use.
+    if (options.floatFormat) {
+        for (auto f : formats) {
+            if (f == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+                g_format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             }
         }
     }

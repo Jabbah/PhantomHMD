@@ -35,6 +35,15 @@
     <ClInclude Include="framework\dispatch.h">
       <Filter>Framework</Filter>
     </ClInclude>
+    <ClInclude Include="emulator\capture.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
+    <ClInclude Include="emulator\frame_stats.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
+    <ClInclude Include="emulator\perf_hud.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
     <ClInclude Include="emulator\head_input.h">
       <Filter>Emulator</Filter>
     </ClInclude>
@@ -176,6 +185,18 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="emulator\viewer_window.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\capture.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\capture_frame.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\frame_stats.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\perf_hud.cpp">
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\head_input.cpp">

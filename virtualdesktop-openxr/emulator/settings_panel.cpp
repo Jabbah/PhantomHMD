@@ -399,6 +399,9 @@ namespace phantomhmd {
         if (ImGui::CollapsingHeader("Inspection (viewer only)", ImGuiTreeNodeFlags_DefaultOpen)) {
             DrawInspection();
         }
+        if (ImGui::CollapsingHeader("Performance and capture", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawPerformance();
+        }
         if (ImGui::CollapsingHeader("Hotkeys")) {
             ImGui::TextWrapped(
                 "Hold Right Ctrl, Left Ctrl (when the app has the focus) or Mouse Back to look (mouse steers the "
@@ -406,6 +409,7 @@ namespace phantomhmd {
                 "  W/S/A/D/E/Q move, R recentre\n"
                 "  O inset outline, P this panel\n"
                 "  I inset view, M magnifier (holds the gaze), V gaze reticle\n"
+                "  X capture, H performance HUD\n"
                 "  G gaze source, L gaze lost, C hold the gaze\n"
                 "  T latency, N noise, B random dropouts\n"
                 "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
@@ -701,6 +705,53 @@ namespace phantomhmd {
             config.Store();
             MarkChanged();
         }
+    }
+
+    void SettingsPanel::DrawPerformance() {
+        if (PerfHud* hud = m_host.perfHud) {
+            bool enabled = hud->IsEnabled();
+            if (ImGui::Checkbox("Performance HUD", &enabled)) {
+                hud->SetEnabled(enabled);
+                hud->Store();
+                MarkChanged();
+            }
+            HelpMarker("H while looking. Frame timings, missed frames, a frame time graph, the pixels the app renders "
+                       "and the API layers, in the viewer's top left corner.\n"
+                       "We can't measure the app's GPU time: \"app GPU\" is the GPU time between the xrBeginFrame and "
+                       "xrEndFrame markers on its queue. Pair it with PresentMon or the game's own counters. There is no "
+                       "encoder or headset compositor here, so the frame rate is higher than on a real headset.");
+        }
+
+        Capture* capture = m_host.capture;
+        if (!capture) {
+            return;
+        }
+        if (ImGui::Button("Capture now")) {
+            capture->Request();
+        }
+        HelpMarker("X while looking. Saves the next frame to a new folder: each view at its native resolution, each "
+                   "eye's composited image, the viewer image, metadata.json and frametiming.csv.");
+        CaptureConfig config = capture->GetConfig();
+        ImGui::SameLine();
+        if (ImGui::Button("Open folder")) {
+            const std::filesystem::path last = capture->GetLastFolder();
+            const std::filesystem::path folder = last.empty() ? config.folder : last;
+            std::error_code ignored;
+            std::filesystem::create_directories(folder, ignored);
+            ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        ImGui::TextDisabled("%s", xr::wide_to_utf8(config.folder.wstring()).c_str());
+        HelpMarker("capture_folder in settings.json.");
+        const std::string status = capture->GetStatus();
+        if (!status.empty()) {
+            ImGui::TextWrapped("%s", status.c_str());
+        }
+        if (ImGui::SliderFloat("Frame timing", &config.frameTimingSeconds, 1.f, 60.f, "%.0f s")) {
+            capture->SetConfig(config);
+            config.Store();
+            MarkChanged();
+        }
+        HelpMarker("How many seconds of frame timings a capture's frametiming.csv holds.");
     }
 
     LRESULT CALLBACK SettingsPanel::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {

@@ -174,6 +174,17 @@ namespace virtualdesktop_openxr {
                 m_headInput.SetGazeCommandHandler({});
             }
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
+            detectApiLayers();
+            m_frameStats.Reset();
+            m_perfHud.Load();
+            m_capture.Start();
+            m_headInput.SetToolCommandHandler([this](phantomhmd::ToolCommand command) {
+                if (command == phantomhmd::ToolCommand::Capture) {
+                    m_capture.Request();
+                } else {
+                    m_perfHud.Toggle();
+                }
+            });
             // The magnifier holds the gaze, so the inset stays put while the cursor moves the loupe.
             if (m_eyeTrackingType == EyeTracking::Emulated) {
                 m_inspection.SetMagnifierHandler([this](bool on) { m_emulatedGaze.SetAutoHold(on); });
@@ -191,6 +202,8 @@ namespace virtualdesktop_openxr {
             panelHost.gaze = m_eyeTrackingType == EyeTracking::Emulated ? &m_emulatedGaze : nullptr;
             panelHost.head = &m_headInput;
             panelHost.inspection = &m_inspection;
+            panelHost.perfHud = &m_perfHud;
+            panelHost.capture = &m_capture;
             panelHost.describeSession = [this]() -> std::string {
                 if (m_sessionState == XR_SESSION_STATE_IDLE || m_sessionState == XR_SESSION_STATE_READY) {
                     return "(not running)";
@@ -280,6 +293,7 @@ namespace virtualdesktop_openxr {
         m_settingsPanel.Stop();
         m_headInput.Stop();
         m_emulatedGaze.Stop();
+        m_capture.Stop();
 #endif
 
         // Shutdown the mirror window.

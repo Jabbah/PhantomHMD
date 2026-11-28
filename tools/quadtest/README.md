@@ -45,6 +45,7 @@ tools\quadtest\bin\quadtest.exe
 | `--no-tint` | Don't tint the checkerboard per view |
 | `--debug` | Enable the D3D12 debug layer and print its warnings and errors |
 | `--atlas` | Render each left/right pair of views side by side in one swapchain (each view's `imageRect` is half of it), instead of one swapchain per view |
+| `--float` | Use `R16G16B16A16_FLOAT` swapchains (linear values, as HDR renderers use) instead of 8-bit sRGB |
 | `--trace-inset` | Print the left inner view's centre (degrees) with a QPC timestamp each time it moves, to measure gaze latency |
 | `--mismatch <list>` | Render the inner views deliberately different from the outer ones, to check inspection tools. Comma-separated: `exposure` (12% brighter), `shift` (turned 0.2° left), `lod` (minor lines every 1° instead of 2°), `lag` (clock hand 100 ms behind), `shadow` (floor shadow moved 0.15 m), or `all` |
 
@@ -55,6 +56,8 @@ Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Rig
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
 
 `Test-Inspection.ps1 [-Cases 'tint','diff-all'] [-Seconds 5]` checks PhantomHMD's inspection overlays: it runs quadtest once per case (normal, tint, difference with and without mismatches, flicker, the magnifier at the cursor and at the inset edge, the reticle, the magnifier in stereo), with the overlay selected through `settings.json` (restored afterwards), and saves a capture of the viewer per case to `bin\inspect-<case>.png`. It moves the cursor, so leave the mouse alone while it runs.
+
+`Test-Capture.ps1 [-Cases 'quad','stereo'] [-Seconds 9]` checks PhantomHMD's capture and performance HUD: it runs quadtest once per case (quad views, stereo, `--atlas`, `--float`) with the HUD on, presses Right Ctrl+X, saves the viewer to `bin\capture-hud-<case>.png`, and checks the capture folder (`bin\captures\<case>`): every file `metadata.json` names exists, each view image has its `imageRect`'s size, and `frametiming.csv` has frames. The `d3d11` case runs hello_xr with D3D11 instead, if it is built beside the repo (see PLAN.md). It sets `capture_folder` and `perf_hud` in `settings.json` and restores the file afterwards. It presses keys, so leave the keyboard alone while it runs.
 
 `Test-Presets.ps1 [-Presets 'name1','name2'] [-Seconds 3]` runs quadtest once per headset preset (all built-in ones, the example preset and an unknown name by default) and prints what the app saw (system name, view sizes, FOVs, frame rate) next to the runtime's log line for the preset. It selects each preset through `settings.json` and restores the file afterwards.
 
