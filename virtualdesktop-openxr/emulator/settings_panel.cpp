@@ -182,10 +182,15 @@ namespace phantomhmd {
         if (!ok) {
             ErrorLog("Settings panel: failed to initialize D3D11 or Dear ImGui\n");
         } else {
-            Log("Settings panel ready: P while looking, or the viewer's window menu, opens it\n");
+            Log("Settings panel ready: %s, or the viewer's window menu, opens it\n",
+                DescribeHotkey(Hotkey::Panel).c_str());
         }
 
         m_hwnd = hwnd;
+        // Open if it was open when the last session ended.
+        if (ok && Settings::Get().GetNumber("panel_open", 1.f) != 0.f) {
+            SetVisible(true);
+        }
         MSG msg{};
         bool quit = false;
         while (!quit) {
@@ -293,8 +298,17 @@ namespace phantomhmd {
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         } else {
             ShowWindow(hwnd, SW_HIDE);
+            if (m_capturingHotkey >= 0) {
+                m_capturingHotkey = -1;
+                if (m_host.head) {
+                    m_host.head->CancelKeyCapture();
+                }
+            }
         }
         m_visible = visible;
+        // Remembered for the next session.
+        Settings::Get().SetNumber("panel_open", visible ? 1.f : 0.f);
+        MarkChanged();
     }
 
     void SettingsPanel::SavePlacement() {
@@ -403,17 +417,7 @@ namespace phantomhmd {
             DrawPerformance();
         }
         if (ImGui::CollapsingHeader("Hotkeys")) {
-            ImGui::TextWrapped(
-                "Hold Right Ctrl or Mouse Back to look (mouse steers the head; Left Ctrl too if \"Left Ctrl looks "
-                "too\" is on). While looking:\n"
-                "  W/S/A/D/E/Q move, R recentre\n"
-                "  O inset outline, P this panel\n"
-                "  I inset view, M magnifier (holds the gaze), V gaze reticle\n"
-                "  X capture, H performance HUD\n"
-                "  G gaze source, K restart the pattern or script, L gaze lost, C hold the gaze\n"
-                "  T latency, N noise, B random dropouts\n"
-                "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
-                "Changes made here and with the hotkeys are saved.");
+            DrawHotkeys();
         }
 
         ImGui::Spacing();
@@ -579,7 +583,7 @@ namespace phantomhmd {
             }
             HelpMarker("Gaze scripts are .json files in the scripts folder (see example.json): points with x and y in "
                        "degrees, fixation_ms, and optionally saccade_ms and lost. The script replays the same way every "
-                       "time it restarts: when the session starts, when it is picked, and with Restart (K).");
+                       "time it restarts: when the session starts, when it is picked, and with Restart.");
             if (ImGui::Button("Restart")) {
                 gaze->OnCommand(GazeCommand::Restart);
             }
@@ -694,7 +698,9 @@ namespace phantomhmd {
                 headConfig.Store();
                 MarkChanged();
             }
-            HelpMarker("The outline of the quad views inner views (O while looking).");
+            HelpMarker(fmt::format("The outline of the quad views inner views ({}).",
+                                   DescribeHotkey(Hotkey::Outline))
+                           .c_str());
         }
 
         Inspection* inspection = m_host.inspection;
@@ -710,11 +716,13 @@ namespace phantomhmd {
             config.insetView = (InsetView)view;
             changed = true;
         }
-        HelpMarker("I while looking. Quad views only.\n"
-                   "Tint: tints the inset.\n"
-                   "Flicker: alternates between the composited image and the outer view alone, so whatever the inner "
-                   "views render differently (exposure, detail, shadows, anti-aliasing) flickers.\n"
-                   "Difference: |inner - outer| inside the inset, times the gain; the outer view dimmed outside it.");
+        HelpMarker((DescribeHotkey(Hotkey::InsetView) +
+                    ". Quad views only.\n"
+                    "Tint: tints the inset.\n"
+                    "Flicker: alternates between the composited image and the outer view alone, so whatever the inner "
+                    "views render differently (exposure, detail, shadows, anti-aliasing) flickers.\n"
+                    "Difference: |inner - outer| inside the inset, times the gain; the outer view dimmed outside it.")
+                       .c_str());
         if (config.insetView == InsetView::Flicker) {
             changed |= ImGui::SliderFloat("Flicker rate", &config.flickerHz, 0.25f, 15.f, "%.2f Hz");
         } else if (config.insetView == InsetView::Difference) {
@@ -726,9 +734,11 @@ namespace phantomhmd {
             config.magnifier = magnifier ? 4 : 0;
             changed = true;
         }
-        HelpMarker("M while looking (off, 2x, 4x, 8x). A point-sampled loupe at the cursor over the viewer. In a quad "
-                   "views session, the zoom is in viewer pixels per pixel of the composited image, which has the "
-                   "inner views' pixel density.");
+        HelpMarker((DescribeHotkey(Hotkey::Magnifier) +
+                    " (off, 2x, 4x, 8x). A point-sampled loupe at the cursor over the viewer. In a quad views session, "
+                    "the zoom is in viewer pixels per pixel of the composited image, which has the inner views' pixel "
+                    "density.")
+                       .c_str());
         if (config.magnifier) {
             int zoom = (int)config.magnifier;
             if (ImGui::SliderInt("Zoom", &zoom, 2, 8, "%dx")) {
@@ -741,7 +751,9 @@ namespace phantomhmd {
         }
 
         changed |= ImGui::Checkbox("Gaze reticle", &config.reticle);
-        HelpMarker("V while looking. Where the emulated gaze is, on each eye pane, as of the frame shown.");
+        HelpMarker((DescribeHotkey(Hotkey::Reticle) +
+                    ". Where the emulated gaze is, on each eye pane, as of the frame shown.")
+                       .c_str());
 
         if (changed) {
             inspection->SetConfig(config);
@@ -758,11 +770,13 @@ namespace phantomhmd {
                 hud->Store();
                 MarkChanged();
             }
-            HelpMarker("H while looking. Frame timings, missed frames, a frame time graph, the pixels the app renders "
-                       "and the API layers, in the viewer's top left corner.\n"
+            HelpMarker((DescribeHotkey(Hotkey::PerfHud) +
+                        ". Frame timings, missed frames, a frame time graph, the pixels the app renders "
+                        "and the API layers, in the viewer's top left corner.\n"
                        "We can't measure the app's GPU time: \"app GPU\" is the GPU time between the xrBeginFrame and "
                        "xrEndFrame markers on its queue. Pair it with PresentMon or the game's own counters. There is no "
-                       "encoder or headset compositor here, so the frame rate is higher than on a real headset.");
+                        "encoder or headset compositor here, so the frame rate is higher than on a real headset.")
+                           .c_str());
         }
 
         Capture* capture = m_host.capture;
@@ -772,8 +786,10 @@ namespace phantomhmd {
         if (ImGui::Button("Capture now")) {
             capture->Request();
         }
-        HelpMarker("X while looking. Saves the next frame to a new folder: each view at its native resolution, each "
-                   "eye's composited image, the viewer image, metadata.json and frametiming.csv.");
+        HelpMarker((DescribeHotkey(Hotkey::Capture) +
+                    ". Saves the next frame to a new folder: each view at its native resolution, each eye's "
+                    "composited image, the viewer image, metadata.json and frametiming.csv.")
+                       .c_str());
         CaptureConfig config = capture->GetConfig();
         ImGui::SameLine();
         if (ImGui::Button("Open folder")) {
@@ -795,6 +811,123 @@ namespace phantomhmd {
             MarkChanged();
         }
         HelpMarker("How many seconds of frame timings a capture's frametiming.csv holds.");
+    }
+
+    void SettingsPanel::DrawHotkeys() {
+        HeadInput* head = m_host.head;
+        if (!head || !head->IsRunning()) {
+            ImGui::TextDisabled("No head input in this session.");
+            return;
+        }
+        HeadConfig config = head->GetConfig();
+        bool changed = false;
+
+        // The key pressed for the hotkey being changed.
+        if (m_capturingHotkey >= 0) {
+            uint32_t key = 0;
+            const HeadInput::KeyCapture state = head->PollKeyCapture(key);
+            if (state == HeadInput::KeyCapture::Captured) {
+                const Hotkey hotkey = (Hotkey)m_capturingHotkey;
+                const Hotkey lost = config.hotkeys.Assign(hotkey, key);
+                m_hotkeyNote.clear();
+                if (lost != Hotkey::Count) {
+                    m_hotkeyNote = fmt::format("{} was the key for {} ({}); that has no key now.",
+                                               GetKeyName(key),
+                                               GetHotkeyInfo(lost).label,
+                                               IsWhileLooking(lost) ? "while looking" : "any time");
+                }
+                Log("Hotkeys: %s is now %s\n", GetHotkeyInfo(hotkey).setting, GetKeyName(key).c_str());
+                changed = true;
+            }
+            if (state != HeadInput::KeyCapture::Waiting) {
+                m_capturingHotkey = -1;
+            }
+        }
+
+        ImGui::TextWrapped("Click a key, then press the new one (Escape cancels). Right-click a key to remove it. Keys "
+                           "go by their place on the keyboard, named as on a US keyboard.");
+
+        static const char* const buttons[] = {"None", "Mouse Back", "Mouse Forward", "Middle button"};
+        static_assert(std::size(buttons) == (size_t)LookButton::Count);
+        int button = (int)config.hotkeys.lookButton;
+        if (ImGui::Combo("Look button (hold)", &button, buttons, (int)std::size(buttons))) {
+            config.hotkeys.lookButton = (LookButton)button;
+            changed = true;
+        }
+        HelpMarker("The mouse button that looks while held, besides the look key. The game never sees it.");
+
+        if (ImGui::BeginTable("hotkeys", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9.f);
+            for (uint32_t i = 0; i < k_hotkeyCount; i++) {
+                if (i == 1 || i == k_firstWhileLooking) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::Spacing();
+                    ImGui::TextDisabled(i == 1 ? "Any time (these keys never reach the game)"
+                                               : "While looking (the game gets these keys otherwise)");
+                }
+                const Hotkey hotkey = (Hotkey)i;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(GetHotkeyInfo(hotkey).label);
+                ImGui::TableNextColumn();
+                const uint32_t key = config.hotkeys.keys[i];
+                std::string text;
+                if (m_capturingHotkey == (int)i) {
+                    text = "Press a key...";
+                } else {
+                    text = GetKeyName(key);
+                    if (const std::string label = GetKeyLayoutLabel(key); !label.empty()) {
+                        text += " (" + label + ")";
+                    }
+                }
+                text += "##hotkey" + std::to_string(i);
+                if (m_capturingHotkey == (int)i) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.4f, 0.1f, 1.f));
+                }
+                if (ImGui::Button(text.c_str(), ImVec2(-FLT_MIN, 0))) {
+                    if (m_capturingHotkey == (int)i) {
+                        head->CancelKeyCapture();
+                        m_capturingHotkey = -1;
+                    } else {
+                        head->BeginKeyCapture();
+                        m_capturingHotkey = (int)i;
+                    }
+                }
+                if (m_capturingHotkey == (int)i) {
+                    ImGui::PopStyleColor();
+                }
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && key) {
+                    config.hotkeys.Assign(hotkey, 0);
+                    m_hotkeyNote.clear();
+                    changed = true;
+                }
+                ImGui::SetItemTooltip("%s", GetHotkeyInfo(hotkey).setting);
+            }
+            ImGui::EndTable();
+        }
+        if (!m_hotkeyNote.empty()) {
+            ImGui::TextColored(ImVec4(1.f, 0.8f, 0.2f, 1.f), "%s", m_hotkeyNote.c_str());
+        }
+        if (ImGui::Button("Reset hotkeys to defaults")) {
+            if (m_capturingHotkey >= 0) {
+                head->CancelKeyCapture();
+                m_capturingHotkey = -1;
+            }
+            config.hotkeys = HotkeyBindings::Defaults();
+            m_hotkeyNote.clear();
+            changed = true;
+        }
+        HelpMarker("Left Ctrl can also look while the app has the focus: \"Left Ctrl looks too\" under Head. Changes "
+                   "made here and with the hotkeys are saved.");
+
+        if (changed) {
+            head->SetConfig(config);
+            config.Store();
+            MarkChanged();
+        }
     }
 
     LRESULT CALLBACK SettingsPanel::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {

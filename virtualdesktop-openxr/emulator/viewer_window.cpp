@@ -341,9 +341,10 @@ namespace virtualdesktop_openxr {
             // The window menu opens the settings panel.
             if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu, MF_STRING, k_settingsPanelCommand, L"Settings panel\tP while looking");
-                AppendMenuW(menu, MF_STRING, k_captureCommand, L"Capture\tX while looking");
-                AppendMenuW(menu, MF_STRING, k_perfHudCommand, L"Performance HUD\tH while looking");
+                // The key names are filled in when the menu opens (WM_INITMENU), as the hotkeys can change.
+                AppendMenuW(menu, MF_STRING, k_settingsPanelCommand, L"Settings panel");
+                AppendMenuW(menu, MF_STRING, k_captureCommand, L"Capture");
+                AppendMenuW(menu, MF_STRING, k_perfHudCommand, L"Performance HUD");
             }
 
             // Show without taking focus from the app.
@@ -726,6 +727,19 @@ namespace virtualdesktop_openxr {
         case WM_ERASEBKGND:
             // The swapchain covers the whole client area.
             return 1;
+
+        case WM_INITMENU: {
+            const HMENU menu = reinterpret_cast<HMENU>(wParam);
+            const auto setLabel = [menu](UINT command, const char* name, phantomhmd::Hotkey hotkey) {
+                const std::wstring label =
+                    xr::utf8_to_wide(fmt::format("{}\t{}", name, phantomhmd::DescribeHotkey(hotkey)));
+                ModifyMenuW(menu, command, MF_BYCOMMAND | MF_STRING, command, label.c_str());
+            };
+            setLabel(k_settingsPanelCommand, "Settings panel", phantomhmd::Hotkey::Panel);
+            setLabel(k_captureCommand, "Capture", phantomhmd::Hotkey::Capture);
+            setLabel(k_perfHudCommand, "Performance HUD", phantomhmd::Hotkey::PerfHud);
+            break;
+        }
 
         case WM_SYSCOMMAND:
             if ((wParam & 0xFFF0) == k_settingsPanelCommand) {

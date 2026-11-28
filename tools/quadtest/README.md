@@ -51,10 +51,12 @@ tools\quadtest\bin\quadtest.exe
 
 `Test-QuadTest.ps1 [-Seconds 8] [-Out quadtest.png] [-QuadArgs '--no-layers']` runs it on this repo's PhantomHMD build and saves a capture of the viewer window to `bin\`.
 
-Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run:
+These scripts check PhantomHMD's emulated gaze. The first two move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run. They expect the default hotkeys:
 - `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, hold, noise, saccades) and the magnifier key (which holds the gaze), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
 - `Test-GazeScript.ps1`: runs a gaze script twice with the same seed and compares when the inset arrives at each point (they should match to within a frame), then checks `example.json` and a missing script. No input is sent.
+
+`Test-Hotkeys.ps1` checks the configurable hotkeys: with `key_look = RightShift` and `key_gaze_source = F` in `settings.json`, Right Shift + F should cycle the gaze source while G and Right Ctrl do nothing, and a clash between two keys should be logged. Then it checks that the settings panel opens at the start of a session when `panel_open` is missing, and stays closed with `panel_open = 0`. It presses keys, so leave the keyboard alone while it runs.
 
 `Test-Inspection.ps1 [-Cases 'tint','diff-all'] [-Seconds 5]` checks PhantomHMD's inspection overlays: it runs quadtest once per case (normal, tint, difference with and without mismatches, flicker, the magnifier at the cursor and at the inset edge, the reticle, the magnifier in stereo), with the overlay selected through `settings.json` (restored afterwards), and saves a capture of the viewer per case to `bin\inspect-<case>.png`. It moves the cursor, so leave the mouse alone while it runs.
 

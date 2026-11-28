@@ -1,47 +1,109 @@
 # PhantomHMD
 
-**Work in progress.** PhantomHMD is a desktop OpenXR runtime for testing VR applications without wearing a headset. It pretends to be a headset and shows the rendered views in a window on your desktop; mouse and keyboard stand in for head and eye tracking.
+PhantomHMD is a desktop OpenXR runtime for testing VR apps without wearing a headset. It pretends to be a headset and shows the rendered views in a window on your desktop; mouse and keyboard stand in for head and eye tracking.
 
 The main goal is testing **Varjo quad views** (`XR_VARJO_quad_views` + `XR_VARJO_foveated_rendering`) with an emulated, mouse-driven eye gaze, on machines that have no eye-tracked headset.
 
 PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbucchia/VirtualDesktop-OpenXR) (VDXR) by Matthieu Bucchianeri, and builds on its `OVRNull` fake headset backend. It is not affiliated with or endorsed by Virtual Desktop, Inc. or the upstream author.
 
-## Status
+## Features
 
-| Feature | State |
-|---|---|
-| Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset | Works (inherited from VDXR's OVRNull) |
-| Independent of Virtual Desktop (always uses the emulated headset) | Works |
-| Viewer window (beside the game, never takes focus), with quad and cylinder UI layers | Works |
-| Mouse/keyboard head control while the game keeps focus | Works |
-| Varjo quad views (inner views composited into the viewer with an outline) | Works |
-| Emulated eye tracking: the cursor over the viewer is the gaze; the foveated inset follows it. Latency, noise, dropouts, saccades | Works |
-| Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), settings file and settings panel | Works |
-| Inspection overlays: inset tint, flicker and difference views, magnifier, gaze reticle | Works |
-| Capture (each view at native resolution, composited images, viewer, metadata, frame timing), performance HUD | Works |
+- Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset, independent of Virtual Desktop and of any real headset.
+- A viewer window beside the game that never takes the focus from it, with the quad and cylinder UI layers.
+- Mouse and keyboard head control while the game keeps the focus.
+- Varjo quad views: the inner views are composited into the viewer, with an outline.
+- Emulated eye tracking: the cursor over the viewer is the gaze, and the foveated inset follows it. Latency, noise, dropouts, generated saccades and scripted gaze paths that replay the same way every time.
+- Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), a settings file and a settings panel.
+- Inspection overlays: inset tint, flicker and difference views, magnifier, gaze reticle.
+- Capture (each view at native resolution, composited images, viewer, metadata, frame timing) and a performance HUD.
+- Configurable hotkeys.
+
+## Install
+
+You need Windows 10 or 11 (64-bit) and a GPU with up-to-date drivers (PhantomHMD uses D3D11 and needs `vulkan-1.dll`, which the GPU drivers install). Nothing else: no headset, no SteamVR, no Visual C++ redistributable.
+
+1. Download `PhantomHMD-<version>.zip` from the [releases page](https://github.com/Jabbah/PhantomHMD/releases).
+2. Before extracting it, right-click the zip, open *Properties*, tick *Unblock* and click *OK*. Otherwise Windows marks every file as downloaded, and PowerShell refuses to run the Steam helper script.
+3. Extract it anywhere, eg: `C:\Tools\PhantomHMD-<version>`. Nothing is installed: PhantomHMD is not registered as the system's OpenXR runtime, and an app only uses it when it is started through the wrapper (below). Your normal headset runtime stays the default.
+
+To check that it works, run the test app through the wrapper from a command prompt in that folder:
+
+```
+xr-launch.cmd quadtest\quadtest.exe
+```
+
+The PhantomHMD viewer opens with a grid in four colours (the outer and inner views of each eye), and the settings panel opens too. Close the quadtest console window to stop it.
+
+To remove PhantomHMD, take the wrapper out of any games you set it up for (see below), then delete the folder. Settings and logs are in `%LOCALAPPDATA%\PhantomHMD`; captures are in `Pictures\PhantomHMD`.
+
+## Running a game
+
+An app uses PhantomHMD when the `XR_RUNTIME_JSON` environment variable points at `phantomhmd-openxr.json`. `xr-launch.cmd` sets it (and turns OpenXR Toolkit off, which breaks quad views), then runs the command it is given.
+
+The game must use OpenXR. Games that only use SteamVR's OpenVR or the Oculus SDK don't see PhantomHMD. Start the game in its VR mode, the same way as with a headset (eg: a `-vr` argument or an in-game setting).
+
+### Steam games
+
+Steam games often restart themselves through Steam, which loses the variable, so the wrapper goes in the game's **launch options**:
+
+```
+"C:\Tools\PhantomHMD-<version>\xr-launch.cmd" %command%
+```
+
+`Install-SteamLaunchOption.ps1` sets this for you. Steam must not be running (exit it from its menu: *Steam > Exit*), as Steam writes its own copy of the launch options back when it exits. Open PowerShell in the PhantomHMD folder:
+
+```powershell
+.\Install-SteamLaunchOption.ps1 -List                          # installed games and their launch options
+.\Install-SteamLaunchOption.ps1 -Game "My Game"                # set the launch options
+.\Install-SteamLaunchOption.ps1 -Game "My Game" -Arguments -vr # with an argument for the game
+.\Install-SteamLaunchOption.ps1 -Game "My Game" -Remove        # take the wrapper out again
+.\Install-SteamLaunchOption.ps1 -Game "My Game" -Print         # only print the line to paste
+```
+
+`-Game` takes the name as Steam shows it, or a part of it; `-AppId` takes the app ID instead. Launch options the game already has are kept. Steam's `localconfig.vdf` is backed up next to it before each change. With `-Print`, nothing is changed and Steam can stay open: paste the printed line into the game's *Properties > General > Launch options*.
+
+If PowerShell says running scripts is disabled, run it as `powershell -ExecutionPolicy Bypass -File .\Install-SteamLaunchOption.ps1 -Game "My Game"`.
+
+If you move the PhantomHMD folder, run the helper again (the launch options hold its path).
+
+### Other games
+
+Run the game's executable through the wrapper, with its arguments:
+
+```
+"C:\Tools\PhantomHMD-<version>\xr-launch.cmd" "C:\Games\MyGame\MyGame.exe" -vr
+```
+
+Or set `XR_RUNTIME_JSON` to the full path of `phantomhmd-openxr.json` yourself, in whatever starts the game. The wrapper's lines are a template.
 
 ## Using it
 
-PhantomHMD is not installed system-wide. Point an app at it with the `XR_RUNTIME_JSON` environment variable:
+When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it as you like; its place is remembered. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
 
-```
-set XR_RUNTIME_JSON=<path>\bin\x64\Release\phantomhmd-openxr.json
-```
+**Looking around:** hold **Right Ctrl** or **Mouse Back** (the mouse's side button) and move the mouse to turn the head. While you hold it, the game doesn't see the mouse, and the letter keys below act on PhantomHMD instead of the game.
 
-For Steam games, which can relaunch themselves through Steam and lose the variable, use a small wrapper `.cmd` that sets the variable and then runs `start "" /wait %*`. Put it in the game's launch options as `"<path>\xr-launch.cmd" %command%`.
+**Eye gaze:** the cursor over an eye of the viewer is where the eyes look; the foveated inset follows it. Outside the viewer, and while looking around, the gaze stays where it was.
 
-The log is written to `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
+The viewer's title shows the frame rate and the gaze state. Its window menu (right-click its title bar) opens the settings panel, takes a capture and turns the performance HUD on or off. The log is `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
 
-## Controls
+## Hotkeys
 
-The game keeps the keyboard focus; these keys are read with low-level hooks.
+The game keeps the keyboard focus, so PhantomHMD reads these keys with low-level hooks. These are the defaults; they can be changed (see below).
 
 | Key | Action |
 |---|---|
-| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). With `look_left_ctrl` (or *Left Ctrl looks too* in the panel), Left Ctrl looks too, but only while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it |
-| While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
-| While looking: **R** | Recentre (also Numpad 5) |
+| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). With *Left Ctrl looks too* in the panel (`look_left_ctrl`), Left Ctrl looks too, but only while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it |
+| **Numpad 8/2, 4/6, 9/3** | Move forward/back, left/right, up/down |
+| **Numpad 5** | Recentre |
+| While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down |
+| While looking: **R** | Recentre |
 | While looking: **O** | Show/hide the outline of the quad-views inset |
+| While looking: **P** | Show/hide the settings panel (also the viewer's window menu) |
+| While looking: **X** | Capture the next frame (also the panel, and the viewer's window menu) |
+| While looking: **H** | Performance HUD on/off (also the panel, and the viewer's window menu) |
+| While looking: **I** | Inset view: normal → tint → flicker → difference (see *Inspection* below) |
+| While looking: **M** | Magnifier: off → 2× → 4× → 8× (holds the gaze while on) |
+| While looking: **V** | Gaze reticle on/off |
 | While looking: **G** | Gaze source: cursor → random saccades → saccade pattern → script |
 | While looking: **K** | Restart the saccade pattern or the gaze script from its first point (and reseed the noise and dropouts) |
 | While looking: **L** | Gaze lost on/off (the app gets no gaze; the inset goes back to the centre) |
@@ -49,12 +111,35 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
-| While looking: **I** | Inset view: normal → tint → flicker → difference (see *Inspection* below) |
-| While looking: **M** | Magnifier: off → 2× → 4× → 8× (holds the gaze while on) |
-| While looking: **V** | Gaze reticle on/off |
-| While looking: **X** | Capture the next frame (also the panel, and the viewer's window menu) |
-| While looking: **H** | Performance HUD on/off (also the panel, and the viewer's window menu) |
-| While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
+
+The look key and the any-time keys (Right Ctrl, the numpad keys and Mouse Back) never reach the game, or any other program, while a VR session runs on PhantomHMD. The while-looking keys only act while a look key is held, and reach the game normally the rest of the time.
+
+**Changing the hotkeys:** in the settings panel's *Hotkeys* section, click the key next to an action and press the new key (Escape cancels); right-click removes the key; *Reset hotkeys to defaults* puts them all back. A key does one thing, so taking a key that another action had leaves that action without a key (the panel says which). The look mouse button can be Mouse Back, Mouse Forward, the middle button or none. The viewer's menu and the panel's help show the current keys.
+
+Keys go by their place on the keyboard (scan codes), named as on a US keyboard: on an AZERTY keyboard, the default "W" (forward) is the Z key. The panel shows your layout's label next to a letter key's name when it differs. In `settings.json` the keys are names:
+
+- letters and digits: `A` … `Z`, `0` … `9`;
+- `F1` … `F24`, `Escape`, `Tab`, `CapsLock`, `Space`, `Enter`, `Backspace`, `Minus`, `Equals`, `LeftBracket`, `RightBracket`, `Semicolon`, `Apostrophe`, `Grave`, `Backslash`, `Comma`, `Period`, `Slash`, `IntlBackslash` (the extra key next to Left Shift on European keyboards);
+- `LeftCtrl`, `RightCtrl`, `LeftShift`, `RightShift`, `LeftAlt`, `RightAlt`, `LeftWin`, `RightWin`, `Menu`;
+- `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`, `Down`, `Left`, `Right`, `PrintScreen`, `ScrollLock`, `Pause`, `NumLock`;
+- `Numpad0` … `Numpad9`, `NumpadAdd`, `NumpadSubtract`, `NumpadMultiply`, `NumpadDivide`, `NumpadDecimal`, `NumpadEnter`;
+- `0x` and a hex scan code for any other key (`0x100` is added for extended keys), or `None`.
+
+| Key in `settings.json` | Default | Action |
+|---|---|---|
+| `key_look` | `RightCtrl` | Look (held) |
+| `key_look_button` | `MouseBack` | Look (held): `MouseBack`, `MouseForward`, `MouseMiddle` or `None` |
+| `key_forward_always`, `key_back_always`, `key_left_always`, `key_right_always`, `key_up_always`, `key_down_always` | `Numpad8`, `Numpad2`, `Numpad4`, `Numpad6`, `Numpad9`, `Numpad3` | Move, at any time |
+| `key_recentre_always` | `Numpad5` | Recentre, at any time |
+| `key_forward`, `key_back`, `key_left`, `key_right`, `key_up`, `key_down` | `W`, `S`, `A`, `D`, `E`, `Q` | Move, while looking |
+| `key_recentre` | `R` | Recentre, while looking |
+| `key_inset_outline`, `key_settings_panel`, `key_capture`, `key_perf_hud` | `O`, `P`, `X`, `H` | While looking |
+| `key_inset_view`, `key_magnifier`, `key_gaze_reticle` | `I`, `M`, `V` | While looking |
+| `key_gaze_source`, `key_gaze_lost`, `key_gaze_hold`, `key_gaze_latency`, `key_gaze_noise`, `key_gaze_dropouts`, `key_gaze_restart` | `G`, `L`, `C`, `T`, `N`, `B`, `K` | While looking |
+
+If two keys in `settings.json` are the same, the first in this table keeps it and the log says so. An unknown name keeps the default.
+
+## Features in detail
 
 **Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. A held gaze (C, or the magnifier) stays where it was until released; lock to the centre is in the settings panel. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
 
@@ -103,13 +188,11 @@ The images are copied on the GPU in the frame the capture is taken and written b
 - the pixels the app renders per frame, and for quad views, what stereo views covering the outer FOV at the inner views' pixel density would take;
 - the OpenXR API layers loaded. If OpenXR Toolkit or Quad-Views-Foveated is loaded, a warning shows (for 20 seconds after the session starts while the HUD is off).
 
-Caveats: PhantomHMD can't measure the app's GPU time. The "app GPU" figure is the GPU time between markers at `xrBeginFrame` and `xrEndFrame` on the app's queue, which can include idle time and miss work submitted elsewhere; use PresentMon or the game's own counters for real GPU timings. There is no video encoder and no headset compositor, so frame rates are higher than on a real headset. A GPU time that reads n/a was under a microsecond or not available.
-
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR.
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
 
 ## Settings
 
-Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON object. A setting that is not in the file is read from the DWORD value of the same name under `HKCU\SOFTWARE\PhantomHMD` (where earlier versions kept them), and otherwise takes its default. Most settings are read when a session starts.
+Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON object; the panel writes it, and it can be edited by hand while no game runs on PhantomHMD. A setting that is not in the file is read from the DWORD value of the same name under `HKCU\SOFTWARE\PhantomHMD` (where earlier versions kept them), and otherwise takes its default. Most settings are read when a session starts. The hotkeys are listed above.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -140,6 +223,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `perf_hud` | 0 | Show the performance HUD |
 | `capture_folder` | `Pictures\PhantomHMD` | Where captures go |
 | `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
+| `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets
@@ -170,15 +254,31 @@ Your own presets are JSON files in `%LOCALAPPDATA%\PhantomHMD\presets\`, one per
 
 `resolution` is per eye; FOV angles are in degrees (left and down negative). `fov_right_eye` can be given too; without it, the left eye's FOV is mirrored. `cant_deg` turns each eye's view outwards by that angle. In `quad_views`, the densities scale the recommended size of the outer and inner views, and the fractions set the inner views' FOV as a share of the outer FOV angle (fixed and foveated). Choose a preset with the panel or the `preset` key; it applies the next time the app starts VR. An unknown name falls back to the default preset (the log says so).
 
-**OpenXR Toolkit breaks quad views** (it drops the inner views, and the app fails with `XR_ERROR_POSE_INVALID`). Disable it for quad-views testing, e.g. with `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1` in the wrapper.
+## Caveats
+
+- **OpenXR Toolkit breaks quad views:** it drops the inner views, and the app fails (eg: with `XR_ERROR_POSE_INVALID`). `xr-launch.cmd` turns it off with `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`; delete that line to keep it for stereo testing. The HUD warns when it is loaded. Other OpenXR API layers you have installed load as usual and are listed in the HUD.
+- **The hooks see every key, in every program.** While a session runs on PhantomHMD, the look key, the look button and the any-time keys (by default Right Ctrl, Mouse Back and the numpad movement keys) are taken everywhere, not only in the game. Rebind them, or set them to `None`, if you need them elsewhere. Games that read input through GameInput, rather than window messages or Raw Input, still see the mouse while you look around.
+- **Anti-cheat:** PhantomHMD runs inside the game's process (as every OpenXR runtime does) and uses low-level keyboard and mouse hooks and Detours (to filter Raw Input). It has not been tested with anti-cheat systems; don't use it in online games that have one.
+- **Not a real headset:** there is no headset compositor, reprojection or video encoder, so frame rates are higher than on a real headset and frame timings differ. PhantomHMD can't measure the app's GPU time (see the next point).
+- **Frame timing HUD:** the "app GPU" figure is the GPU time between markers at `xrBeginFrame` and `xrEndFrame` on the app's queue, which can include idle time and miss work submitted elsewhere; use PresentMon or the game's own counters for real GPU timings. A GPU time that reads n/a was under a microsecond or not available.
+- **The viewer can't take the focus**, so it can't take keyboard input either; the panel is mouse-only for the same reason.
+- **64-bit apps only** in the release zip.
+- **Not signed:** Windows SmartScreen or your antivirus may warn about the unsigned DLLs and scripts.
+- **Not conformant:** this runtime is not conformant per Khronos standards and cannot use the OpenXR trademark or logo. It is distributed as-is, without any warranties or conditions of any kind. Use at your own risk.
 
 ## Test app
 
-[`tools/quadtest`](tools/quadtest/README.md) is a small D3D12 app that renders Varjo quad views (or stereo, when the runtime has no quad views) with a grid, per-view colours and labels, so a runtime's handling of the inner views can be checked by eye. With `--mismatch` it renders the inner views deliberately wrong, to try out the inspection tools.
+[`tools/quadtest`](tools/quadtest/README.md) is a small D3D12 app that renders Varjo quad views (or stereo, when the runtime has no quad views) with a grid, per-view colours and labels, so a runtime's handling of the inner views can be checked by eye. With `--mismatch` it renders the inner views deliberately wrong, to try out the inspection tools. It is in the release zip, in `quadtest\`.
 
 ## Building
 
-Visual Studio 2022 with the Windows SDK, after a recursive clone:
+Visual Studio 2022 (or its Build Tools) with the C++ desktop workload and the Windows SDK, after a recursive clone (`git clone --recursive`). In PowerShell:
+
+```
+.\scripts\Build-Release.ps1
+```
+
+builds OVRNull, the runtime and quadtest (Release x64) and packages `dist\PhantomHMD-<version>.zip`. The build output goes to `bin\x64\Release\` (`phantomhmd-openxr.dll`, its manifest `phantomhmd-openxr.json`, `LibOVRRT64_1.dll` (OVRNull), and copies of `xr-launch.cmd` and the Steam helper), so `bin\x64\Release\xr-launch.cmd` runs a game on a fresh build. To build only the runtime:
 
 ```
 msbuild VirtualDesktop-OpenXR.sln -t:restore -p:RestorePackagesConfig=true
@@ -186,11 +286,11 @@ msbuild OVRNull\OVRNull.vcxproj -p:Configuration=Release -p:Platform=x64 -p:Solu
 msbuild virtualdesktop-openxr\virtualdesktop-openxr.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=<repo>\
 ```
 
-`SolutionDir` must use backslashes. The output goes to `bin\x64\Release\`: `phantomhmd-openxr.dll`, its manifest `phantomhmd-openxr.json`, and `LibOVRRT64_1.dll` (OVRNull).
+`SolutionDir` must use backslashes and end with one. The build stamps the version and commit into `virtualdesktop-openxr\version.h` and `resource.rc`; don't commit those changes.
+
+GitHub Actions builds the zip on every push and pull request to `main` (download it from the run's artifacts). Pushing a tag `v<version>` (eg: `v1.2.0`) also makes a draft release with the zip, to check and publish by hand.
 
 PhantomHMD-specific changes to upstream files are guarded by `#ifdef PHANTOM_HMD`, so upstream changes can still be merged.
-
-DISCLAIMER: This runtime is not conformant per Khronos standards and cannot use the OpenXR trademark or logo. It is distributed as-is, without any warranties or conditions of any kind. Use at your own risk.
 
 ## Credits and licence
 

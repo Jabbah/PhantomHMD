@@ -29,7 +29,9 @@
 // - Its own top-level window, like the viewer: always on top and never activated, so the game keeps keyboard focus.
 //   It is mouse-only as a result (no text entry).
 // - Its own thread, D3D11 device and swap chain, so it never touches the app's frame loop. It only renders while shown.
-// - Opened and closed with P while looking, or from the viewer's window menu. Its placement is saved in settings.json.
+// - Opened and closed with P while looking, or from the viewer's window menu. It opens when the session starts if it
+//   was open last time (panel_open, default 1). Its placement is saved in settings.json.
+// - The hotkeys section rebinds keys: click a key, then press the new one (HeadInput captures it).
 
 #ifdef PHANTOM_HMD
 
@@ -81,6 +83,7 @@ namespace phantomhmd {
         void DrawHead();
         void DrawInspection();
         void DrawPerformance();
+        void DrawHotkeys();
         void ApplyDpi(float scale);
         void SetVisible(bool visible);
         void SavePlacement();
@@ -107,6 +110,9 @@ namespace phantomhmd {
         std::vector<HeadsetPreset> m_presets;
         std::string m_selectedPreset;
         bool m_gazeEnabled{true};
+        // The hotkey waiting for a key press, or -1.
+        int m_capturingHotkey{-1};
+        std::string m_hotkeyNote;
         LONGLONG m_saveDue{0};
     };
 

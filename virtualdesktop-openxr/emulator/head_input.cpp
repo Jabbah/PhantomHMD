@@ -44,39 +44,6 @@ namespace phantomhmd {
         // monitor for the duration of the look (and put back after), so movement towards that edge is not clipped.
         constexpr LONG k_edgeMargin = 32;
 
-        // Scan codes of the numpad keys (without the extended flag; the arrow and navigation keys with the same scan
-        // codes have it). They are the same whether Num Lock is on or off.
-        constexpr DWORD k_scanNumpad8 = 0x48;
-        constexpr DWORD k_scanNumpad2 = 0x50;
-        constexpr DWORD k_scanNumpad4 = 0x4B;
-        constexpr DWORD k_scanNumpad6 = 0x4D;
-        constexpr DWORD k_scanNumpad9 = 0x49;
-        constexpr DWORD k_scanNumpad3 = 0x51;
-        constexpr DWORD k_scanNumpad5 = 0x4C;
-
-        // Letter keys used while looking (scan codes, so they stay in the same place on non-QWERTY layouts).
-        constexpr DWORD k_scanW = 0x11;
-        constexpr DWORD k_scanS = 0x1F;
-        constexpr DWORD k_scanA = 0x1E;
-        constexpr DWORD k_scanD = 0x20;
-        constexpr DWORD k_scanE = 0x12;
-        constexpr DWORD k_scanQ = 0x10;
-        constexpr DWORD k_scanR = 0x13;
-        constexpr DWORD k_scanO = 0x18;
-        constexpr DWORD k_scanP = 0x19;
-        constexpr DWORD k_scanG = 0x22;
-        constexpr DWORD k_scanL = 0x26;
-        constexpr DWORD k_scanC = 0x2E;
-        constexpr DWORD k_scanT = 0x14;
-        constexpr DWORD k_scanN = 0x31;
-        constexpr DWORD k_scanB = 0x30;
-        constexpr DWORD k_scanI = 0x17;
-        constexpr DWORD k_scanM = 0x32;
-        constexpr DWORD k_scanV = 0x2F;
-        constexpr DWORD k_scanX = 0x2D;
-        constexpr DWORD k_scanH = 0x23;
-        constexpr DWORD k_scanK = 0x25;
-
         float GetSetting(const char* name, float defaultValue) {
             return Settings::Get().GetNumber(name, defaultValue);
         }
@@ -87,6 +54,35 @@ namespace phantomhmd {
         std::atomic<bool> g_filterRawMouse{false};
         // Keep filtering briefly after looking ends, for events that were queued while looking.
         std::atomic<LONGLONG> g_filterRawMouseUntil{0};
+        // The look button's Raw Input flags, which never reach the game.
+        std::atomic<USHORT> g_lookButtonRawFlags{RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_4_UP};
+
+        // The mouse button index used in OnMouse (0 left, 1 right, 2 middle, 3 back, 4 forward), or -1.
+        int GetLookButtonIndex(LookButton button) {
+            switch (button) {
+            case LookButton::Back:
+                return 3;
+            case LookButton::Forward:
+                return 4;
+            case LookButton::Middle:
+                return 2;
+            default:
+                return -1;
+            }
+        }
+
+        USHORT GetLookButtonRawFlags(LookButton button) {
+            switch (button) {
+            case LookButton::Back:
+                return RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_4_UP;
+            case LookButton::Forward:
+                return RI_MOUSE_BUTTON_5_DOWN | RI_MOUSE_BUTTON_5_UP;
+            case LookButton::Middle:
+                return RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP;
+            default:
+                return 0;
+            }
+        }
 
         void FilterRawMouse(RAWINPUT* input) {
             if (input->header.dwType != RIM_TYPEMOUSE) {
@@ -94,8 +90,8 @@ namespace phantomhmd {
             }
             RAWMOUSE& mouse = input->data.mouse;
 
-            // Mouse Back is the look button and never reaches the game.
-            mouse.usButtonFlags &= ~(RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_4_UP);
+            // The look button never reaches the game.
+            mouse.usButtonFlags &= (USHORT)~g_lookButtonRawFlags.load();
 
             bool filter = g_filterRawMouse;
             if (!filter) {
@@ -156,6 +152,7 @@ namespace phantomhmd {
         config.moveSpeed = std::clamp(GetSetting("move_speed", 500.f), 1.f, 20000.f);
         config.insetOutline = GetSetting("inset_outline", 1.f) != 0.f;
         config.leftCtrlLooks = GetSetting("look_left_ctrl", 0.f) != 0.f;
+        config.hotkeys = HotkeyBindings::Load();
         return config;
     }
 
@@ -166,6 +163,7 @@ namespace phantomhmd {
         settings.SetNumber("move_speed", std::round(moveSpeed));
         settings.SetNumber("inset_outline", insetOutline ? 1.f : 0.f);
         settings.SetNumber("look_left_ctrl", leftCtrlLooks ? 1.f : 0.f);
+        hotkeys.Store();
     }
 
     HeadConfig HeadInput::GetConfig() const {
@@ -175,6 +173,7 @@ namespace phantomhmd {
         config.moveSpeed = m_metersPerSecond * 1000.f;
         config.insetOutline = m_insetOutline;
         config.leftCtrlLooks = m_leftCtrlLooks;
+        config.hotkeys = GetActiveHotkeys();
         return config;
     }
 
@@ -184,6 +183,8 @@ namespace phantomhmd {
         m_metersPerSecond = std::clamp(config.moveSpeed, 1.f, 20000.f) / 1000.f;
         m_insetOutline = config.insetOutline;
         m_leftCtrlLooks = config.leftCtrlLooks;
+        SetActiveHotkeys(config.hotkeys);
+        g_lookButtonRawFlags = GetLookButtonRawFlags(config.hotkeys.lookButton);
     }
 
     void HeadInput::Recentre() {
@@ -216,11 +217,13 @@ namespace phantomhmd {
                 }
             }
         }
-        m_lookByButton = m_lookByKey = m_lookByLeftCtrl = m_leftCtrlGames = m_looking = m_restoreCursorPending = false;
+        m_lookByButton = m_lookByKey = m_lookByLeftCtrl = m_looking = m_restoreCursorPending = false;
+        m_lookButtonHeld = -1;
         m_lookingPublic = false;
-        for (uint32_t i = 0; i < LetterKeyCount; i++) {
-            m_letterOurs[i] = m_letterGames[i] = false;
+        for (auto& owner : m_keyOwner) {
+            owner = k_ownerNone;
         }
+        m_keyCapture = KeyCapture::Idle;
         for (auto& swallowed : m_buttonDownSwallowed) {
             swallowed = false;
         }
@@ -239,14 +242,12 @@ namespace phantomhmd {
         m_threadId = 0;
         m_thread = std::thread([this] { ThreadMain(); });
 
-        Log("Head input: hold Mouse Back or Right Ctrl%s to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
-            "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre, O to toggle the inset "
-            "outline, I/M/V for the inspection overlays, X to capture, H for the performance HUD and P to open the "
-            "settings panel\n",
-            m_leftCtrlLooks ? " (or Left Ctrl while the app has the focus)" : "",
+        Log("Head input: %.3f deg/px%s, %.2f m/s%s\n",
             m_radiansPerPixel.load() * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
-            m_metersPerSecond.load());
+            m_metersPerSecond.load(),
+            m_leftCtrlLooks ? ", Left Ctrl looks too while the app has the focus" : "");
+        Log("Hotkeys: %s\n", DescribeActiveHotkeys().c_str());
     }
 
     void HeadInput::Stop() {
@@ -360,225 +361,155 @@ namespace phantomhmd {
     bool HeadInput::OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event) {
         const bool down = !(event.flags & LLKHF_UP);
 
-        if (event.vkCode == VK_RCONTROL) {
-            m_lookByKey = down;
-            SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
+        // AltGr sends a fake Left Ctrl (scan code 0x21D) before Right Alt; leave it alone.
+        if (event.scanCode & 0x200) {
+            return false;
+        }
+        uint32_t key = event.scanCode & 0xFF;
+        if (!key) {
+            // Injected keys can come without a scan code.
+            const UINT scan = MapVirtualKeyW(event.vkCode, MAPVK_VK_TO_VSC_EX);
+            key = (scan & 0xFF) | ((scan >> 8) == 0xE0 ? k_keyExtended : 0);
+        } else if (event.flags & LLKHF_EXTENDED) {
+            key |= k_keyExtended;
+        }
+        // Some keyboards report Right Shift as extended.
+        if (event.vkCode == VK_RSHIFT) {
+            key = 0x36;
+        }
+        if (!(key & 0xFF) || key >= k_keyCodeCount) {
+            return false;
+        }
+
+        uint8_t& owner = m_keyOwner[key];
+        if (!down) {
+            const uint8_t previous = owner;
+            owner = k_ownerNone;
+            if (previous >= k_ownerAction) {
+                OnHotkey(previous - k_ownerAction, false);
+            }
+            return previous >= k_ownerCapture;
+        }
+        if (owner != k_ownerNone) {
+            // Auto-repeat goes to whoever got the press.
+            return owner != k_ownerGame;
+        }
+
+        // A new press. The key capture for rebinding takes it first.
+        if (m_keyCapture == KeyCapture::Waiting) {
+            m_capturedKey = key == k_keyEscape ? 0 : key;
+            m_keyCapture = key == k_keyEscape ? KeyCapture::Cancelled : KeyCapture::Captured;
+            owner = k_ownerCapture;
             return true;
         }
 
-        // Left Ctrl looks only while the app (or its console) has the focus, so Ctrl shortcuts keep working in other
-        // windows. AltGr sends a fake Left Ctrl (scan code 0x21D), which is left alone. Whoever got the press keeps the
-        // key until it is released.
-        if (event.vkCode == VK_LCONTROL && !(event.scanCode & 0x200)) {
-            if (down) {
-                if (m_lookByLeftCtrl) {
-                    return true;
+        uint32_t action = k_hotkeyCount + 1;
+        if (key == GetActiveKey(Hotkey::Look)) {
+            action = (uint32_t)Hotkey::Look;
+        } else if (key == k_keyLeftCtrl && m_leftCtrlLooks && IsAppForeground()) {
+            // Left Ctrl looks only while the app (or its console) has the focus, so Ctrl shortcuts keep working in
+            // other windows.
+            action = k_leftCtrlLook;
+        } else {
+            // The any-time keys, then (only while looking) the others.
+            const uint32_t last = m_looking ? k_hotkeyCount : k_firstWhileLooking;
+            for (uint32_t i = 1; i < last; i++) {
+                if (key == GetActiveKey((Hotkey)i)) {
+                    action = i;
+                    break;
                 }
-                if (!m_leftCtrlGames && m_leftCtrlLooks && IsAppForeground()) {
-                    m_lookByLeftCtrl = true;
-                    SetLooking(true);
-                    return true;
-                }
-                m_leftCtrlGames = true;
-                return false;
             }
-            if (m_lookByLeftCtrl) {
-                m_lookByLeftCtrl = false;
-                SetLooking(m_lookByButton || m_lookByKey);
-                return true;
-            }
-            m_leftCtrlGames = false;
+        }
+        if (action > k_hotkeyCount) {
+            owner = k_ownerGame;
             return false;
         }
+        owner = (uint8_t)(k_ownerAction + action);
+        OnHotkey(action, true);
+        return true;
+    }
 
-        if (event.flags & LLKHF_EXTENDED) {
-            return false;
+    void HeadInput::OnHotkey(uint32_t action, bool down) {
+        if (action == k_leftCtrlLook) {
+            m_lookByLeftCtrl = down;
+            SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
+            return;
+        }
+        const Hotkey hotkey = (Hotkey)action;
+        if (hotkey == Hotkey::Look) {
+            m_lookByKey = down;
+            SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
+            return;
         }
 
-        // Letter keys: head movement only while looking.
-        int letterKey = -1;
-        switch (event.scanCode) {
-        case k_scanW:
-            letterKey = Forward;
-            break;
-        case k_scanS:
-            letterKey = Backward;
-            break;
-        case k_scanA:
-            letterKey = Left;
-            break;
-        case k_scanD:
-            letterKey = Right;
-            break;
-        case k_scanE:
-            letterKey = Up;
-            break;
-        case k_scanQ:
-            letterKey = Down;
-            break;
-        case k_scanR:
-            letterKey = RecentreKey;
-            break;
-        case k_scanO:
-            letterKey = OutlineKey;
-            break;
-        case k_scanP:
-            letterKey = PanelKey;
-            break;
-        case k_scanX:
-            letterKey = CaptureKey;
-            break;
-        case k_scanH:
-            letterKey = PerfHudKey;
-            break;
-        case k_scanI:
-            letterKey = InsetViewKey;
-            break;
-        case k_scanM:
-            letterKey = MagnifierKey;
-            break;
-        case k_scanV:
-            letterKey = ReticleKey;
-            break;
-        case k_scanG:
-            letterKey = GazeSourceKey;
-            break;
-        case k_scanL:
-            letterKey = GazeLossKey;
-            break;
-        case k_scanC:
-            letterKey = GazeCentreKey;
-            break;
-        case k_scanT:
-            letterKey = GazeLatencyKey;
-            break;
-        case k_scanN:
-            letterKey = GazeNoiseKey;
-            break;
-        case k_scanB:
-            letterKey = GazeDropoutsKey;
-            break;
-        case k_scanK:
-            letterKey = GazeRestartKey;
-            break;
+        // Movement: held.
+        int moveSource = -1;
+        int moveKey = 0;
+        if (hotkey >= Hotkey::ForwardAlways && hotkey <= Hotkey::DownAlways) {
+            moveSource = 0;
+            moveKey = (int)(action - (uint32_t)Hotkey::ForwardAlways);
+        } else if (hotkey >= Hotkey::Forward && hotkey <= Hotkey::Down) {
+            moveSource = 1;
+            moveKey = (int)(action - (uint32_t)Hotkey::Forward);
         }
-        if (letterKey >= 0) {
-            // Whoever got the press keeps the key (including auto-repeat) until it is released.
-            if (down) {
-                if (m_letterGames[letterKey] || (!m_letterOurs[letterKey] && !m_looking)) {
-                    m_letterGames[letterKey] = true;
-                    return false;
-                }
-                const bool firstPress = !m_letterOurs[letterKey];
-                m_letterOurs[letterKey] = true;
-                if (letterKey == RecentreKey) {
-                    if (firstPress) {
-                        std::unique_lock lock(m_poseMutex);
-                        RecentreLocked();
-                    }
-                    return true;
-                }
-                if (letterKey == OutlineKey) {
-                    if (firstPress) {
-                        m_insetOutline = !m_insetOutline.load();
-                    }
-                    return true;
-                }
-                if (letterKey == PanelKey) {
-                    if (firstPress && m_panelToggleHandler) {
-                        m_panelToggleHandler();
-                    }
-                    return true;
-                }
-                if (letterKey == CaptureKey || letterKey == PerfHudKey) {
-                    if (firstPress && m_toolCommandHandler) {
-                        m_toolCommandHandler(letterKey == CaptureKey ? ToolCommand::Capture
-                                                                     : ToolCommand::TogglePerfHud);
-                    }
-                    return true;
-                }
-                if (letterKey >= InsetViewKey && letterKey <= ReticleKey) {
-                    if (firstPress && m_inspectionCommandHandler) {
-                        static constexpr InspectionCommand commands[] = {InspectionCommand::CycleInsetView,
-                                                                         InspectionCommand::CycleMagnifier,
-                                                                         InspectionCommand::ToggleReticle};
-                        static_assert(std::size(commands) == GazeSourceKey - InsetViewKey);
-                        m_inspectionCommandHandler(commands[letterKey - InsetViewKey]);
-                    }
-                    return true;
-                }
-                if (letterKey >= GazeSourceKey) {
-                    if (firstPress && m_gazeCommandHandler) {
-                        static constexpr GazeCommand commands[] = {GazeCommand::CycleSource,
-                                                                   GazeCommand::ToggleLoss,
-                                                                   GazeCommand::ToggleHold,
-                                                                   GazeCommand::CycleLatency,
-                                                                   GazeCommand::CycleNoise,
-                                                                   GazeCommand::ToggleDropouts,
-                                                                   GazeCommand::Restart};
-                        static_assert(std::size(commands) == LetterKeyCount - GazeSourceKey);
-                        m_gazeCommandHandler(commands[letterKey - GazeSourceKey]);
-                    }
-                    return true;
-                }
-            } else {
-                if (m_letterGames[letterKey]) {
-                    m_letterGames[letterKey] = false;
-                    return false;
-                }
-                if (!m_letterOurs[letterKey]) {
-                    return false;
-                }
-                m_letterOurs[letterKey] = false;
-                if (letterKey >= MoveKeyCount) {
-                    return true;
-                }
-            }
-
+        if (moveSource >= 0) {
             LARGE_INTEGER now{};
             QueryPerformanceCounter(&now);
             std::unique_lock lock(m_poseMutex);
             IntegrateMovementLocked(now.QuadPart);
-            m_moveKeyDown[1][letterKey] = down;
-            return true;
+            m_moveKeyDown[moveSource][moveKey] = down;
+            return;
         }
 
-        int moveKey = -1;
-        switch (event.scanCode) {
-        case k_scanNumpad8:
-            moveKey = Forward;
+        // Commands: on the press.
+        if (!down) {
+            return;
+        }
+        switch (hotkey) {
+        case Hotkey::RecentreAlways:
+        case Hotkey::Recentre: {
+            std::unique_lock lock(m_poseMutex);
+            RecentreLocked();
             break;
-        case k_scanNumpad2:
-            moveKey = Backward;
+        }
+        case Hotkey::Outline:
+            m_insetOutline = !m_insetOutline.load();
             break;
-        case k_scanNumpad4:
-            moveKey = Left;
-            break;
-        case k_scanNumpad6:
-            moveKey = Right;
-            break;
-        case k_scanNumpad9:
-            moveKey = Up;
-            break;
-        case k_scanNumpad3:
-            moveKey = Down;
-            break;
-        case k_scanNumpad5:
-            if (down) {
-                std::unique_lock lock(m_poseMutex);
-                RecentreLocked();
+        case Hotkey::Panel:
+            if (m_panelToggleHandler) {
+                m_panelToggleHandler();
             }
-            return true;
+            break;
+        case Hotkey::Capture:
+        case Hotkey::PerfHud:
+            if (m_toolCommandHandler) {
+                m_toolCommandHandler(hotkey == Hotkey::Capture ? ToolCommand::Capture : ToolCommand::TogglePerfHud);
+            }
+            break;
+        case Hotkey::InsetView:
+        case Hotkey::Magnifier:
+        case Hotkey::Reticle:
+            if (m_inspectionCommandHandler) {
+                static constexpr InspectionCommand commands[] = {InspectionCommand::CycleInsetView,
+                                                                 InspectionCommand::CycleMagnifier,
+                                                                 InspectionCommand::ToggleReticle};
+                m_inspectionCommandHandler(commands[action - (uint32_t)Hotkey::InsetView]);
+            }
+            break;
         default:
-            return false;
+            if (hotkey >= Hotkey::GazeSource && hotkey <= Hotkey::GazeRestart && m_gazeCommandHandler) {
+                static constexpr GazeCommand commands[] = {GazeCommand::CycleSource,
+                                                           GazeCommand::ToggleLoss,
+                                                           GazeCommand::ToggleHold,
+                                                           GazeCommand::CycleLatency,
+                                                           GazeCommand::CycleNoise,
+                                                           GazeCommand::ToggleDropouts,
+                                                           GazeCommand::Restart};
+                static_assert(std::size(commands) == k_hotkeyCount - (uint32_t)Hotkey::GazeSource);
+                m_gazeCommandHandler(commands[action - (uint32_t)Hotkey::GazeSource]);
+            }
+            break;
         }
-
-        LARGE_INTEGER now{};
-        QueryPerformanceCounter(&now);
-        std::unique_lock lock(m_poseMutex);
-        IntegrateMovementLocked(now.QuadPart);
-        m_moveKeyDown[0][moveKey] = down;
-        return true;
     }
 
     // Returns true to swallow the event.
@@ -612,9 +543,12 @@ namespace phantomhmd {
             break;
         }
 
-        // Mouse Back is the look button and never reaches the game.
-        if (button == 3) {
+        // The look button never reaches the game. Its release goes with its press, even if the button was changed
+        // meanwhile.
+        if (button >= 0 && (down ? button == GetLookButtonIndex(GetActiveLookButton()) && m_lookButtonHeld < 0
+                                 : button == m_lookButtonHeld)) {
             m_lookByButton = down;
+            m_lookButtonHeld = down ? button : -1;
             SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
             return true;
         }

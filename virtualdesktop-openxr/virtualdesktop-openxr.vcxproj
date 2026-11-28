@@ -161,6 +161,8 @@
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -229,6 +231,8 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -301,6 +305,8 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -373,6 +379,8 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -445,6 +453,8 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -517,6 +527,8 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <Command>copy /Y $(ProjectDir)\$(TargetName).json $(OutDir)\$(TargetName).json
 copy ..\scripts\Install-Runtime.ps1 $(OutDir)
 copy ..\scripts\PhantomHMD.wprp $(OutDir)
+copy ..\scripts\xr-launch.cmd $(OutDir)
+copy ..\scripts\Install-SteamLaunchOption.ps1 $(OutDir)
 
 REM Sign the DLLs.
 if not defined PFX_PASSWORD goto skip_signing
@@ -578,6 +590,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClInclude Include="emulator\capture.h" />
     <ClInclude Include="emulator\frame_stats.h" />
     <ClInclude Include="emulator\head_input.h" />
+    <ClInclude Include="emulator\hotkeys.h" />
     <ClInclude Include="emulator\perf_hud.h" />
     <ClInclude Include="emulator\gaze_script.h" />
     <ClInclude Include="emulator\inspection.h" />
@@ -672,6 +685,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClCompile Include="mirror_window.cpp" />
     <ClCompile Include="emulator\viewer_window.cpp" />
     <ClCompile Include="emulator\head_input.cpp" />
+    <ClCompile Include="emulator\hotkeys.cpp" />
     <ClCompile Include="emulator\capture.cpp" />
     <ClCompile Include="emulator\capture_frame.cpp" />
     <ClCompile Include="emulator\frame_stats.cpp" />

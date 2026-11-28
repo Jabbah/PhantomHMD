@@ -1,8 +1,18 @@
 @echo off
 rem Builds quadtest.exe into bin\ with the OpenXR headers and loader from external\.
 setlocal
-set VCVARS="C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
-if not defined VSCMD_VER call %VCVARS% >nul || exit /b 1
+if defined VSCMD_VER goto build
+rem Visual Studio 2022 (any edition, or the Build Tools) with the C++ workload.
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+set "VSINSTALL="
+"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\quadtest-vs.txt"
+set /p VSINSTALL=<"%TEMP%\quadtest-vs.txt"
+del "%TEMP%\quadtest-vs.txt"
+if not defined VSINSTALL echo Visual Studio with the C++ tools was not found. & exit /b 1
+rem vcvars64.bat looks for vswhere.exe on the PATH.
+set "PATH=%PATH%;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
+call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+:build
 cd /d "%~dp0"
 set EXT=..\..\external
 if not exist bin mkdir bin
