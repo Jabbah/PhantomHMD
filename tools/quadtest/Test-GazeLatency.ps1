@@ -1,8 +1,8 @@
 # Scripted timing check of the emulated gaze (Phase 6): runs quadtest --trace-inset (quad views, foveated) on this
 # repo's PhantomHMD build and measures how long the foveated inset takes to follow a cursor move, with no added
-# latency and with 200 ms (T pressed 4 times while looking). Random dropouts are set to 60/min (gaze_dropout_rate,
-# restored afterwards), kept off with B for the latency part, then turned on with B; the dropouts seen in the trace
-# are reported.
+# latency and with 200 ms (T pressed 4 times while looking). Random dropouts are set to 60/min (gaze_dropout_rate in
+# settings.json, which is restored afterwards), kept off with B for the latency part, then turned on with B; the
+# dropouts seen in the trace are reported.
 # Usage: Test-GazeLatency.ps1 [-Runtime <manifest>]
 # The cursor is moved and Right Ctrl is pressed by this script: don't touch the mouse or keyboard while it runs.
 param([string]$Runtime = '')
@@ -47,10 +47,20 @@ function Send-GazeKey([string]$letter) {
     Start-Sleep -Milliseconds 40
 }
 
-$key = 'HKCU:\SOFTWARE\PhantomHMD'
-$oldRate = (Get-ItemProperty $key -Name gaze_dropout_rate -ErrorAction SilentlyContinue).gaze_dropout_rate
-New-ItemProperty $key -Name gaze_dropout_rate -Value 60 -PropertyType DWord -Force | Out-Null
+# The hotkeys save their changes to settings.json: it is restored afterwards.
+$settingsFile = Join-Path $env:LOCALAPPDATA 'PhantomHMD\settings.json'
+$originalSettings = if (Test-Path $settingsFile) { [IO.File]::ReadAllText($settingsFile) } else { $null }
+function Restore-Settings {
+    if ($null -ne $originalSettings) { [IO.File]::WriteAllText($settingsFile, $originalSettings) }
+    else { Remove-Item $settingsFile -ErrorAction SilentlyContinue }
+}
 try {
+    # The cursor source, no latency or noise, and 60 dropouts a minute.
+    $settings = if ($originalSettings) { $originalSettings | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $values = @{ gaze_source = 0; gaze_latency = 0; gaze_noise = 0; gaze_dropout_rate = 60 }
+    foreach ($k in $values.Keys) { $settings | Add-Member -NotePropertyName $k -NotePropertyValue $values[$k] -Force }
+    New-Item -ItemType Directory -Force (Split-Path $settingsFile) | Out-Null
+    [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4))
     $env:XR_RUNTIME_JSON = $Runtime
     $env:DISABLE_XR_APILAYER_MBUCCHIA_toolkit = '1'
     $env:XR_APILAYER_JABBAH_PERFMON_DISABLE = '1'
@@ -89,8 +99,7 @@ try {
     $dropEnd = Qpc
     $p.WaitForExit(30000) | Out-Null
 } finally {
-    if ($null -eq $oldRate) { Remove-ItemProperty $key -Name gaze_dropout_rate -ErrorAction SilentlyContinue }
-    else { Set-ItemProperty $key -Name gaze_dropout_rate -Value $oldRate }
+    Restore-Settings
 }
 
 $trace = Get-Content $log | Where-Object { $_ -match '^inset ' } | ForEach-Object {

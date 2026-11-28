@@ -335,7 +335,7 @@ namespace virtualdesktop_openxr {
             cJSON_AddItemToObject(gaze, "pipeline", pipeline);
             cJSON_AddStringToObject(gaze, "status", m_emulatedGaze.GetStatus().c_str());
             const phantomhmd::GazeConfig config = m_emulatedGaze.GetConfig();
-            static const char* const sources[] = {"cursor", "random saccades", "saccade pattern"};
+            static const char* const sources[] = {"cursor", "random saccades", "saccade pattern", "script"};
             cJSON_AddStringToObject(gaze, "source", config.source < std::size(sources) ? sources[config.source] : "?");
             cJSON_AddNumberToObject(gaze, "rateHz", config.rate);
             cJSON_AddNumberToObject(gaze, "latencyMs", config.latencyMs);
@@ -344,6 +344,21 @@ namespace virtualdesktop_openxr {
             cJSON_AddNumberToObject(gaze, "dropoutDurationMs", config.dropoutDurationMs);
             cJSON_AddBoolToObject(gaze, "lost", config.manualLoss);
             cJSON_AddBoolToObject(gaze, "centreLock", config.centreLock);
+            cJSON_AddNumberToObject(gaze, "seed", config.seed);
+            if (config.source == 3) {
+                const phantomhmd::GazeScriptStatus status = m_emulatedGaze.GetScriptStatus();
+                cJSON* script = cJSON_AddObjectToObject(gaze, "script");
+                cJSON_AddStringToObject(script, "file", status.file.c_str());
+                if (status.loaded) {
+                    cJSON_AddNumberToObject(script, "point", status.point + 1);
+                    cJSON_AddNumberToObject(script, "points", status.points);
+                    cJSON_AddNumberToObject(script, "pass", status.pass + 1);
+                    cJSON_AddBoolToObject(script, "finished", status.finished);
+                    cJSON_AddNumberToObject(script, "seconds", status.seconds);
+                } else {
+                    cJSON_AddStringToObject(script, "error", status.error.c_str());
+                }
+            }
         }
 
         cJSON* views = cJSON_AddArrayToObject(root, "views");
