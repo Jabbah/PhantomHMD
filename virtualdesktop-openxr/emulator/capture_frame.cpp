@@ -522,6 +522,9 @@ namespace virtualdesktop_openxr {
         }
         if (!m_capturedViewer.empty()) {
             cJSON_AddStringToObject(root, "viewer", m_capturedViewer.c_str());
+            const phantomhmd::ViewerView& view = phantomhmd::ViewerView::Get();
+            cJSON_AddStringToObject(root, "viewerLayout", phantomhmd::GetViewerLayoutName(view.GetLayout()));
+            cJSON_AddNumberToObject(root, "viewerZoom", view.GetZoom());
         }
 
         cJSON* preset = cJSON_AddObjectToObject(root, "preset");

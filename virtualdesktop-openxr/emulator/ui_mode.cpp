@@ -25,6 +25,7 @@
 #ifdef PHANTOM_HMD
 
 #include "ui_mode.h"
+#include "viewer_layout.h"
 #include "log.h"
 #include "runtime.h"
 #include "settings.h"
@@ -321,16 +322,20 @@ namespace phantomhmd {
     bool UiMode::MapToLayer(const UiTarget& target,
                             float clientX,
                             float clientY,
-                            float paneWidth,
-                            float paneHeight,
+                            float clientWidth,
+                            float clientHeight,
                             float& u,
                             float& v) const {
-        const uint32_t eye = clientX < paneWidth ? 0 : 1;
-        const XrFovf& fov = target.eyeFov[eye];
-        const float left = std::tan(fov.angleLeft), right = std::tan(fov.angleRight);
-        const float up = std::tan(fov.angleUp), down = std::tan(fov.angleDown);
-        const float tanX = left + (clientX - eye * paneWidth) / paneWidth * (right - left);
-        const float tanY = up - clientY / paneHeight * (up - down);
+        // The eye pane under the cursor, per the viewer's layout and zoom.
+        const ViewerPanes panes = ViewerPanes::Make(clientWidth, clientHeight, target.eyeFov);
+        const ViewerPane* pane = panes.At(clientX, clientY);
+        if (!pane) {
+            return false;
+        }
+        const uint32_t eye = pane->eye;
+        const XrVector2f tangent = pane->ToTangent(clientX, clientY);
+        const float tanX = tangent.x;
+        const float tanY = tangent.y;
 
         // The ray through that pixel, from the eye, in the layer's own space.
         const OVR::Posef eyePose(target.eyePose[eye]);
@@ -444,7 +449,7 @@ namespace phantomhmd {
         if (previous) {
             SetThreadDpiAwarenessContext(previous);
         }
-        if (!overViewer || client.right < 2) {
+        if (!overViewer || client.right < 1) {
             EndOverride();
             return false;
         }
@@ -458,7 +463,7 @@ namespace phantomhmd {
         const bool hit = target.valid && MapToLayer(target,
                                                     point.x + 0.5f,
                                                     point.y + 0.5f,
-                                                    client.right / 2.f,
+                                                    (float)client.right,
                                                     (float)client.bottom,
                                                     u,
                                                     v);

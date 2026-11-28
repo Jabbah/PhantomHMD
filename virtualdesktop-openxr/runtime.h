@@ -39,6 +39,7 @@
 #include "emulator/settings.h"
 #include "emulator/settings_panel.h"
 #include "emulator/ui_mode.h"
+#include "emulator/viewer_layout.h"
 
 #include <RuntimeConfiguration.h>
 
@@ -675,6 +676,10 @@ namespace virtualdesktop_openxr {
         void logLocateViewsCall(XrViewConfigurationType type, uint32_t capacity, bool foveated) const;
         // Inspection overlays drawn over the viewer's image (emulator/viewer_window.cpp).
         void drawViewerOverlays(ID3D11Texture2D* backBuffer, UINT width, UINT height);
+        // The viewer's image per its layout and zoom (emulator/viewer_layout.h), from the mirror texture.
+        void drawViewerImage(ID3D11Texture2D* backBuffer, UINT width, UINT height);
+        // The size to draw the mirror texture at (both eyes side by side) for the viewer's layout and zoom.
+        void getViewerMirrorSize(UINT width, UINT height, UINT& mirrorWidth, UINT& mirrorHeight) const;
         // Performance HUD and capture (emulator/capture_frame.cpp).
         void detectApiLayers();
         // Logs the frame's composition layers whenever their structure changes (Phase 12: how a game draws its UI).
@@ -877,6 +882,10 @@ namespace virtualdesktop_openxr {
         ComPtr<ID3D11BlendState> m_viewerOverlayBlend;
         ComPtr<ID3D11Texture2D> m_mirrorCopy;
         ComPtr<ID3D11ShaderResourceView> m_mirrorSRV;
+        // Viewer layout and zoom: draws the panes from the mirror texture (m_mirrorBlitSRV: in its own format).
+        ComPtr<ID3D11PixelShader> m_viewerBlitPS;
+        ComPtr<ID3D11Buffer> m_viewerBlitConstants;
+        ComPtr<ID3D11ShaderResourceView> m_mirrorBlitSRV;
 
         // Performance HUD and capture (emulator/frame_stats.h, perf_hud.h, capture.h).
         phantomhmd::FrameStats m_frameStats;

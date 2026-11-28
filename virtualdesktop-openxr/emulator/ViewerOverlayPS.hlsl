@@ -32,6 +32,7 @@ cbuffer config : register(b0) {
     float4 LoupeMark;   // magnified point in the viewer xy (when it isn't the loupe's centre), 1 = shown, 1 = loupe on
     float4 Scale;       // line width in viewer pixels
     float4 Hud;         // top left xy, size zw (0: off)
+    float4 ReticleClip[2]; // the reticle's eye pane: top left xy, size zw
 };
 
 Texture2D Source : register(t0);
@@ -96,7 +97,8 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
 
     // Gaze reticle: a ring and a centre dot.
     for (uint eye = 0; eye < 2; eye++) {
-        if (Reticle[eye].w > 0) {
+        const float2 inPane = p - ReticleClip[eye].xy;
+        if (Reticle[eye].w > 0 && all(inPane >= 0) && all(inPane < ReticleClip[eye].zw)) {
             const float distance = length(p - Reticle[eye].xy);
             const float ring = coverage(distance - Reticle[eye].z, lineWidth);
             const float outline = coverage(distance - Reticle[eye].z, lineWidth * 2);

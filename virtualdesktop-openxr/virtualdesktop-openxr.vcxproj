@@ -599,6 +599,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClInclude Include="emulator\settings.h" />
     <ClInclude Include="emulator\settings_panel.h" />
     <ClInclude Include="emulator\ui_mode.h" />
+    <ClInclude Include="emulator\viewer_layout.h" />
     <ClInclude Include="BodyState.h" />
     <ClInclude Include="framework\dispatch.gen.h" />
     <ClInclude Include="framework\dispatch.h" />
@@ -690,6 +691,7 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
     <ClCompile Include="emulator\capture.cpp" />
     <ClCompile Include="emulator\capture_frame.cpp" />
     <ClCompile Include="emulator\ui_mode.cpp" />
+    <ClCompile Include="emulator\viewer_layout.cpp" />
     <ClCompile Include="emulator\frame_stats.cpp" />
     <ClCompile Include="emulator\perf_hud.cpp" />
     <ClCompile Include="emulator\emulated_gaze.cpp" />
@@ -757,6 +759,9 @@ echo const char* RuntimeCommitHash = "%commit%"; &gt; $(IntDir)\commit.h
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
     <FxCompile Include="emulator\ViewerOverlayPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
+    <FxCompile Include="emulator\ViewerBlitPS.hlsl">
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
   </ItemGroup>

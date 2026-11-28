@@ -37,6 +37,7 @@
 
 #include "QuadComposePS.h"
 #include "ViewerOverlayPS.h"
+#include "ViewerBlitPS.h"
 
 namespace virtualdesktop_openxr {
 
@@ -235,10 +236,18 @@ namespace virtualdesktop_openxr {
         CHECK_HRCMD(m_ovrSubmissionDevice->CreatePixelShader(
             g_ViewerOverlayPS, sizeof(g_ViewerOverlayPS), nullptr, m_viewerOverlayPS.ReleaseAndGetAddressOf()));
         setDebugName(m_viewerOverlayPS.Get(), "Viewer Overlay PS");
-        desc.ByteWidth = 7 * 4 * sizeof(float);
+        desc.ByteWidth = 9 * 4 * sizeof(float);
         CHECK_HRCMD(
             m_ovrSubmissionDevice->CreateBuffer(&desc, nullptr, m_viewerOverlayConstants.ReleaseAndGetAddressOf()));
         setDebugName(m_viewerOverlayConstants.Get(), "Viewer Overlay Constants");
+        // The viewer's layout and zoom (emulator/viewer_window.cpp).
+        CHECK_HRCMD(m_ovrSubmissionDevice->CreatePixelShader(
+            g_ViewerBlitPS, sizeof(g_ViewerBlitPS), nullptr, m_viewerBlitPS.ReleaseAndGetAddressOf()));
+        setDebugName(m_viewerBlitPS.Get(), "Viewer Blit PS");
+        desc.ByteWidth = 7 * 4 * sizeof(float);
+        CHECK_HRCMD(
+            m_ovrSubmissionDevice->CreateBuffer(&desc, nullptr, m_viewerBlitConstants.ReleaseAndGetAddressOf()));
+        setDebugName(m_viewerBlitConstants.Get(), "Viewer Blit Constants");
         D3D11_BLEND_DESC blendDesc{};
         blendDesc.RenderTarget[0].BlendEnable = TRUE;
         blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
@@ -270,6 +279,8 @@ namespace virtualdesktop_openxr {
         m_viewerOverlayPS.Reset();
         m_viewerOverlayConstants.Reset();
         m_viewerOverlayBlend.Reset();
+        m_viewerBlitPS.Reset();
+        m_viewerBlitConstants.Reset();
         m_hudSRV.Reset();
         m_hudTexture.Reset();
         m_hudVersion = 0;

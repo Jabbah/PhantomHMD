@@ -75,6 +75,10 @@ namespace phantomhmd {
         GazeDropouts,
         GazeRestart,
         UiMode,
+        ViewerLayout,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
         Count
     };
 

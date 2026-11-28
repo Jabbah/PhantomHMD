@@ -82,6 +82,7 @@ namespace phantomhmd {
         void DrawGaze();
         void DrawHead();
         void DrawInspection();
+        void DrawViewer();
         void DrawPerformance();
         void DrawHotkeys();
         void ApplyDpi(float scale);

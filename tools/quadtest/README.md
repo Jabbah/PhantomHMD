@@ -65,6 +65,8 @@ These scripts check PhantomHMD's emulated gaze. The first two move the cursor an
 
 `Test-UiMode.ps1` checks PhantomHMD's UI mode with `--ui`: starting with `ui_mode` unset (on by default), it points at the UI through both eye panes, turns UI mode off and on (Right Ctrl+U), clicks and scrolls, moves below the UI and out of the viewer, and turns UI mode off, then prints what the window got next to what was expected and the `ui_mode` saved (restoring `settings.json` afterwards). It moves the mouse and presses keys, so leave both alone while it runs.
 
+`Test-ViewerLayout.ps1 [-Cases 'both-1','stacked-2']` checks PhantomHMD's viewer layouts and zoom with `--ui`: for each case (a layout and a zoom, set in `settings.json`, which is restored afterwards) it checks the viewer's client area has the layout's aspect ratio, points at the UI through each eye pane and prints what quadtest saw (the window's `GetCursorPos()` and the gaze) next to what that point should give, and saves the viewer to `bin\layout-<case>.png`. The `live` case changes the layout and zoom with the hotkeys while running. It moves the mouse and presses keys, so leave both alone while it runs.
+
 `Test-Presets.ps1 [-Presets 'name1','name2'] [-Seconds 3]` runs quadtest once per headset preset (all built-in ones, the example preset and an unknown name by default) and prints what the app saw (system name, view sizes, FOVs, frame rate) next to the runtime's log line for the preset. It selects each preset through `settings.json` and restores the file afterwards.
 
 ## Notes

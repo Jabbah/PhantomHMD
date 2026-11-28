@@ -491,6 +491,18 @@ namespace phantomhmd {
         case Hotkey::UiMode:
             UiMode::Get().Toggle();
             break;
+        case Hotkey::ViewerLayout:
+            ViewerView::Get().CycleLayout();
+            break;
+        case Hotkey::ZoomIn:
+            ViewerView::Get().ZoomBy(1.f);
+            break;
+        case Hotkey::ZoomOut:
+            ViewerView::Get().ZoomBy(-1.f);
+            break;
+        case Hotkey::ZoomReset:
+            ViewerView::Get().ResetZoom();
+            break;
         case Hotkey::InsetView:
         case Hotkey::Magnifier:
         case Hotkey::Reticle:
@@ -582,6 +594,10 @@ namespace phantomhmd {
         }
 
         if (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL) {
+            // The wheel while looking zooms the viewer, a step per notch.
+            if (m_looking && message == WM_MOUSEWHEEL) {
+                ViewerView::Get().ZoomBy((float)GET_WHEEL_DELTA_WPARAM(event.mouseData) / WHEEL_DELTA);
+            }
             return m_looking;
         }
 

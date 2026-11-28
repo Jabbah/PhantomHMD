@@ -32,6 +32,7 @@
 
 #include "settings_panel.h"
 #include "ui_mode.h"
+#include "viewer_layout.h"
 #include "settings.h"
 #include "log.h"
 
@@ -433,6 +434,9 @@ namespace phantomhmd {
         if (ImGui::CollapsingHeader("Head", ImGuiTreeNodeFlags_DefaultOpen)) {
             DrawHead();
         }
+        if (ImGui::CollapsingHeader("Viewer", ImGuiTreeNodeFlags_DefaultOpen)) {
+            DrawViewer();
+        }
         if (ImGui::CollapsingHeader("Inspection (viewer only)", ImGuiTreeNodeFlags_DefaultOpen)) {
             DrawInspection();
         }
@@ -726,6 +730,41 @@ namespace phantomhmd {
             head->SetConfig(config);
             config.Store();
             MarkChanged();
+        }
+    }
+
+    void SettingsPanel::DrawViewer() {
+        ViewerView& view = ViewerView::Get();
+        const char* layouts[(size_t)ViewerLayout::Count];
+        for (uint32_t i = 0; i < (uint32_t)ViewerLayout::Count; i++) {
+            layouts[i] = DescribeViewerLayout((ViewerLayout)i);
+        }
+        int layout = (int)view.GetLayout();
+        if (ImGui::Combo("Layout", &layout, layouts, (int)std::size(layouts))) {
+            view.SetLayout((ViewerLayout)layout);
+        }
+        HelpMarker(fmt::format("Which eyes the viewer shows, and how ({} cycles). The window keeps its width and "
+                               "changes its height to fit.",
+                               DescribeHotkey(Hotkey::ViewerLayout))
+                       .c_str());
+        float zoom = view.GetZoom();
+        if (ImGui::SliderFloat("Zoom##viewer", &zoom, k_viewerMinZoom, k_viewerMaxZoom, "%.2fx",
+                               ImGuiSliderFlags_Logarithmic)) {
+            view.SetZoom(zoom, false);
+            MarkChanged();
+        }
+        HelpMarker(fmt::format("Each pane shows the centre of its eye's view, enlarged and filtered ({} and {}, or "
+                               "the wheel while looking; {} resets). Not the magnifier: the gaze, UI mode and the "
+                               "reticle follow what is shown.",
+                               DescribeHotkey(Hotkey::ZoomIn),
+                               DescribeHotkey(Hotkey::ZoomOut),
+                               DescribeHotkey(Hotkey::ZoomReset))
+                       .c_str());
+        if (zoom > 1.f) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset")) {
+                view.ResetZoom();
+            }
         }
     }
 

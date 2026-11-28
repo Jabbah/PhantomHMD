@@ -1,0 +1,227 @@
+// MIT License
+//
+// Copyright(c) 2026 PhantomHMD contributors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include "pch.h"
+
+#ifdef PHANTOM_HMD
+
+#include "viewer_layout.h"
+#include "log.h"
+#include "settings.h"
+
+namespace phantomhmd {
+
+    using namespace virtualdesktop_openxr::log;
+
+    namespace {
+        constexpr const char* k_layoutNames[] = {"both", "stacked", "left", "right"};
+        constexpr const char* k_layoutDescriptions[] = {
+            "Both eyes side by side", "Both eyes stacked", "Left eye", "Right eye"};
+        static_assert(std::size(k_layoutNames) == (size_t)ViewerLayout::Count);
+        static_assert(std::size(k_layoutDescriptions) == (size_t)ViewerLayout::Count);
+
+        float clampZoom(float zoom) {
+            if (!std::isfinite(zoom)) {
+                return 1.f;
+            }
+            zoom = std::clamp(zoom, k_viewerMinZoom, k_viewerMaxZoom);
+            // Snap to the steps' values (and 1x) when within a hair, so stepping back and forth lands on them.
+            const float steps = std::round(4.f * std::log2(zoom));
+            const float snapped = std::exp2(steps / 4.f);
+            return std::abs(snapped - zoom) < 0.002f ? snapped : zoom;
+        }
+    } // namespace
+
+    const char* GetViewerLayoutName(ViewerLayout layout) {
+        return k_layoutNames[std::min((size_t)layout, std::size(k_layoutNames) - 1)];
+    }
+
+    const char* DescribeViewerLayout(ViewerLayout layout) {
+        return k_layoutDescriptions[std::min((size_t)layout, std::size(k_layoutDescriptions) - 1)];
+    }
+
+    ViewerPanes ViewerPanes::Make(
+        float clientWidth, float clientHeight, ViewerLayout layout, float zoom, const XrFovf fov[2]) {
+        ViewerPanes result;
+        if (clientWidth <= 0 || clientHeight <= 0) {
+            return result;
+        }
+        zoom = std::max(zoom, 1.f);
+
+        const auto setView = [&](ViewerPane& pane) {
+            const XrFovf& f = fov[pane.eye];
+            const float left = std::tan(f.angleLeft), right = std::tan(f.angleRight);
+            const float up = std::tan(f.angleUp), down = std::tan(f.angleDown);
+            // The central 1/zoom of the eye's image, about its centre.
+            const float centreX = (left + right) / 2, centreY = (up + down) / 2;
+            const float halfX = (right - left) / (2 * zoom), halfY = (up - down) / (2 * zoom);
+            pane.left = centreX - halfX;
+            pane.right = centreX + halfX;
+            pane.down = centreY - halfY;
+            pane.up = centreY + halfY;
+        };
+
+        switch (layout) {
+        default:
+        case ViewerLayout::SideBySide:
+            result.count = 2;
+            for (uint32_t eye = 0; eye < 2; eye++) {
+                result.panes[eye] = {eye, eye * clientWidth / 2, 0, clientWidth / 2, clientHeight};
+            }
+            break;
+        case ViewerLayout::Stacked:
+            result.count = 2;
+            for (uint32_t eye = 0; eye < 2; eye++) {
+                result.panes[eye] = {eye, 0, eye * clientHeight / 2, clientWidth, clientHeight / 2};
+            }
+            break;
+        case ViewerLayout::LeftEye:
+        case ViewerLayout::RightEye:
+            result.count = 1;
+            result.panes[0] = {layout == ViewerLayout::LeftEye ? 0u : 1u, 0, 0, clientWidth, clientHeight};
+            break;
+        }
+        for (uint32_t i = 0; i < result.count; i++) {
+            setView(result.panes[i]);
+        }
+        return result;
+    }
+
+    ViewerPanes ViewerPanes::Make(float clientWidth, float clientHeight, const XrFovf fov[2]) {
+        const ViewerView& view = ViewerView::Get();
+        return Make(clientWidth, clientHeight, view.GetLayout(), view.GetZoom(), fov);
+    }
+
+    const ViewerPane* ViewerPanes::At(float px, float py) const {
+        for (uint32_t i = 0; i < count; i++) {
+            if (panes[i].Contains(px, py)) {
+                return &panes[i];
+            }
+        }
+        return nullptr;
+    }
+
+    const ViewerPane* ViewerPanes::ForEye(uint32_t eye) const {
+        for (uint32_t i = 0; i < count; i++) {
+            if (panes[i].eye == eye) {
+                return &panes[i];
+            }
+        }
+        return nullptr;
+    }
+
+    float GetViewerAspect(ViewerLayout layout, float eyeAspect) {
+        switch (layout) {
+        case ViewerLayout::Stacked:
+            return eyeAspect / 2;
+        case ViewerLayout::LeftEye:
+        case ViewerLayout::RightEye:
+            return eyeAspect;
+        default:
+            return 2 * eyeAspect;
+        }
+    }
+
+    ViewerView& ViewerView::Get() {
+        static ViewerView instance;
+        return instance;
+    }
+
+    void ViewerView::Load() {
+        auto& settings = Settings::Get();
+        const std::string name = settings.GetString("viewer_layout", k_layoutNames[0]);
+        ViewerLayout layout = ViewerLayout::SideBySide;
+        bool known = false;
+        for (uint32_t i = 0; i < (uint32_t)ViewerLayout::Count; i++) {
+            if (!_stricmp(name.c_str(), k_layoutNames[i])) {
+                layout = (ViewerLayout)i;
+                known = true;
+            }
+        }
+        if (!known) {
+            Log("Unknown viewer_layout \"%s\": using \"%s\"\n", name.c_str(), k_layoutNames[0]);
+        }
+        m_layout = layout;
+        m_zoom = clampZoom(settings.GetNumber("viewer_zoom", 1.f));
+        Log("Viewer layout: %s, zoom %.2fx\n", GetViewerLayoutName(m_layout), m_zoom.load());
+    }
+
+    void ViewerView::SetLayout(ViewerLayout layout) {
+        if (layout >= ViewerLayout::Count || m_layout.exchange(layout) == layout) {
+            return;
+        }
+        Settings::Get().SetString("viewer_layout", GetViewerLayoutName(layout));
+        Settings::Get().Save();
+        Log("Viewer layout: %s\n", GetViewerLayoutName(layout));
+        if (const HWND hwnd = m_viewerWindow) {
+            PostMessage(hwnd, k_layoutChangedMessage, 0, 0);
+        }
+    }
+
+    void ViewerView::CycleLayout() {
+        SetLayout((ViewerLayout)(((uint32_t)m_layout.load() + 1) % (uint32_t)ViewerLayout::Count));
+    }
+
+    void ViewerView::SetZoom(float zoom, bool saveNow) {
+        zoom = clampZoom(zoom);
+        if (m_zoom.exchange(zoom) == zoom) {
+            return;
+        }
+        SaveZoom(saveNow);
+    }
+
+    void ViewerView::ZoomBy(float steps) {
+        SetZoom(m_zoom * std::exp2(steps / 4.f));
+    }
+
+    void ViewerView::ResetZoom() {
+        SetZoom(1.f);
+    }
+
+    void ViewerView::SaveZoom(bool saveNow) {
+        Settings::Get().SetNumber("viewer_zoom", m_zoom);
+        if (saveNow) {
+            Settings::Get().Save();
+            Log("Viewer zoom: %.2fx\n", m_zoom.load());
+        }
+    }
+
+    std::string ViewerView::GetStatus() const {
+        const ViewerLayout layout = m_layout;
+        const float zoom = m_zoom;
+        std::string status;
+        if (layout == ViewerLayout::Stacked) {
+            status = "Stacked";
+        } else if (layout == ViewerLayout::LeftEye) {
+            status = "Left eye";
+        } else if (layout == ViewerLayout::RightEye) {
+            status = "Right eye";
+        }
+        if (zoom > 1.f) {
+            status += fmt::format("{}{:.1f}x", status.empty() ? "Zoom " : " ", zoom);
+        }
+        return status;
+    }
+
+} // namespace phantomhmd
+
+#endif // PHANTOM_HMD

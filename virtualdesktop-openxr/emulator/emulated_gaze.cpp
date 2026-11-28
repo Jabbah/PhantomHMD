@@ -273,7 +273,7 @@ namespace phantomhmd {
     }
 
     // The cursor over an eye pane of the viewer, as view-space angles through that eye's FOV. The pane shows the
-    // eye's FOV linearly in tangent space.
+    // eye's FOV (or the central part of it, when zoomed) linearly in tangent space (viewer_layout.h).
     bool EmulatedGaze::GetCursorGaze(float& x, float& y) {
         const HWND hwnd = m_viewerWindow;
         if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
@@ -285,21 +285,16 @@ namespace phantomhmd {
         if (!UiMode::GetRealCursorPos(&cursor) || !GetClientRect(hwnd, &client) || !ScreenToClient(hwnd, &cursor)) {
             return false;
         }
-        const LONG paneWidth = client.right / 2;
-        if (paneWidth <= 0 || client.bottom <= 0 || cursor.x < 0 || cursor.x >= 2 * paneWidth || cursor.y < 0 ||
-            cursor.y >= client.bottom) {
+        const ViewerPanes panes = ViewerPanes::Make((float)client.right, (float)client.bottom, m_eyeFov);
+        const ViewerPane* pane = panes.At(cursor.x + 0.5f, cursor.y + 0.5f);
+        if (!pane) {
             return false;
         }
 
-        const uint32_t eye = cursor.x < paneWidth ? 0 : 1;
-        const float u = ((cursor.x - eye * paneWidth) + 0.5f) / paneWidth;
-        const float v = (cursor.y + 0.5f) / client.bottom;
-        const XrFovf& fov = m_eyeFov[eye];
-        const float tanX = std::tan(fov.angleLeft) + u * (std::tan(fov.angleRight) - std::tan(fov.angleLeft));
-        const float tanY = std::tan(fov.angleUp) - v * (std::tan(fov.angleUp) - std::tan(fov.angleDown));
+        const XrVector2f tangent = pane->ToTangent(cursor.x + 0.5f, cursor.y + 0.5f);
         // The pane shows the eye's own view; a canted eye's view is turned by its yaw.
-        x = std::atan(tanX) + m_eyeYaw[eye];
-        y = std::atan(tanY);
+        x = std::atan(tangent.x) + m_eyeYaw[pane->eye];
+        y = std::atan(tangent.y);
         return true;
     }
 
