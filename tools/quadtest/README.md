@@ -44,6 +44,7 @@ tools\quadtest\bin\quadtest.exe
 | `--no-layers` | Projection layer only |
 | `--no-tint` | Don't tint the checkerboard per view |
 | `--debug` | Enable the D3D12 debug layer and print its warnings and errors |
+| `--atlas` | Render each left/right pair of views side by side in one swapchain (each view's `imageRect` is half of it), instead of one swapchain per view |
 | `--trace-inset` | Print the left inner view's centre (degrees) with a QPC timestamp each time it moves, to measure gaze latency |
 | `--mismatch <list>` | Render the inner views deliberately different from the outer ones, to check inspection tools. Comma-separated: `exposure` (12% brighter), `shift` (turned 0.2° left), `lod` (minor lines every 1° instead of 2°), `lag` (clock hand 100 ms behind), `shadow` (floor shadow moved 0.15 m), or `all` |
 
@@ -60,4 +61,4 @@ Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Rig
 ## Notes
 
 - Implicit API layers can change what you see: OpenXR Toolkit hides cylinder layers, and a quad-views layer may add quad views to a stereo runtime. To rule a layer out, set its `disable_environment` variable (for OpenXR Toolkit: `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`).
-- Every view has its own swapchain, sized from the recommended size. Array swapchains and atlases aren't covered.
+- Every view has its own swapchain, sized from the recommended size, or with `--atlas` one swapchain per pair of views. Array swapchains aren't covered.

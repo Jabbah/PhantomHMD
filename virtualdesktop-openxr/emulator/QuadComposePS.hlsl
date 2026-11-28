@@ -35,11 +35,23 @@ cbuffer config : register(b0) {
     float4 Outline;     // rgb, width in output pixels (0 = off)
     float4 Inspect;     // mode (0 normal, 1 tint, 2 outer view only, 3 difference), difference gain, tint strength
     float4 Tint;        // rgb
+    // Texture uv limits of each view's image rect (min.xy, max.zw), half a texel inside it: a view may be part of a
+    // larger texture (an atlas, or a rect smaller than the swapchain), and bilinear filtering must not read past it.
+    float4 OuterClamp;
+    float4 InnerClamp;
 };
 
 Texture2D OuterTexture : register(t0);
 Texture2D InnerTexture : register(t1);
 SamplerState Sampler : register(s0);
+
+float4 sampleOuter(float2 viewUv) {
+    return OuterTexture.SampleLevel(Sampler, clamp(viewUv * OuterUv.xy + OuterUv.zw, OuterClamp.xy, OuterClamp.zw), 0);
+}
+
+float4 sampleInner(float2 viewUv) {
+    return InnerTexture.SampleLevel(Sampler, clamp(viewUv * InnerUv.xy + InnerUv.zw, InnerClamp.xy, InnerClamp.zw), 0);
+}
 
 float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TARGET {
     const float3 ray = float3(lerp(OuterTan.x, OuterTan.y, uv.x), lerp(OuterTan.z, OuterTan.w, uv.y), -1);
@@ -56,10 +68,10 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
     const bool inside = innerRay.z < 0 && all(innerUv >= 0) && all(innerUv <= 1);
     // Inspection modes (emulator/inspection.h). This image is only ever displayed in the viewer; the app never sees it.
     const uint mode = (uint)Inspect.x;
-    const float4 outer = OuterTexture.SampleLevel(Sampler, uv * OuterUv.xy + OuterUv.zw, 0);
+    const float4 outer = sampleOuter(uv);
     float4 color = outer;
     if (inside && mode != 2) {
-        color = InnerTexture.SampleLevel(Sampler, innerUv * InnerUv.xy + InnerUv.zw, 0);
+        color = sampleInner(innerUv);
         if (mode == 1) {
             color.rgb = lerp(color.rgb, Tint.rgb, Inspect.z);
         } else if (mode == 3) {
@@ -78,7 +90,10 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
             float3 innerCorner[4];
             [unroll] for (int corner = 0; corner < 4; corner++) {
                 const float2 cornerTexel = base + float2(corner & 1, corner >> 1);
-                const float3 outerTexel = OuterTexture.Load(int3(cornerTexel, 0)).rgb;
+                // (Within the outer view's rect.)
+                const float3 outerTexel =
+                    OuterTexture.Load(int3(clamp(cornerTexel, floor(OuterClamp.xy * outerSize),
+                                                 floor(OuterClamp.zw * outerSize)), 0)).rgb;
                 // This outer pixel's centre, as an offset from this point in outer view uv.
                 const float2 centre = ((cornerTexel + 0.5) / outerSize - OuterUv.zw) / OuterUv.xy - uv;
                 float3 sum = 0;
@@ -88,7 +103,7 @@ float4 main(in float4 position : SV_POSITION, in float2 uv : TEXCOORD0) : SV_TAR
                         const float2 offset = centre + (float2(sx, sy) - 1) / 3 * outerUvPerTexel;
                         const float2 tap = innerUv + offset.x * innerPerOuterX + offset.y * innerPerOuterY;
                         covered = covered && all(tap >= 0) && all(tap <= 1);
-                        sum += InnerTexture.SampleLevel(Sampler, saturate(tap) * InnerUv.xy + InnerUv.zw, 0).rgb;
+                        sum += sampleInner(tap).rgb;
                     }
                 }
                 // Outer pixels that are only partly inside the inset aren't compared.

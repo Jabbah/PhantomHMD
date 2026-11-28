@@ -36,7 +36,9 @@
 // Without quad views the app falls back to stereo, so it runs on any D3D12 runtime.
 //
 // Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug] [--trace-inset]
-//                     [--mismatch exposure,shift,lod,lag,shadow|all]
+//                     [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all]
+// --atlas renders each pair of views (left/right) side by side in one swapchain, with each view's imageRect a half of
+// it, instead of one swapchain per view.
 // --mismatch renders the inner views deliberately different from the outer ones (brighter, turned 0.2 deg, denser
 // minor lines, the clock hand 100 ms behind, the floor shadow moved), to check a runtime's inspection tools.
 
@@ -100,7 +102,7 @@ cbuffer Constants : register(b0) {
     float4 tans;  // tan of FOV left, right, up, down
     float4 tint;  // view colour; w = 1 to tint the checkerboard
     float4 misc;  // time (s), frame number, view index, mismatches (bit mask, --mismatch; inner views only)
-    float4 size;  // image width, height, unused, unused
+    float4 size;  // image width, height, x and y of the image in the swapchain (--atlas)
 };
 Texture2DArray<float> labels : register(t0);
 SamplerState linearClamp : register(s0);
@@ -197,7 +199,7 @@ float3 floorColor(float3 hit, float distance, float3 skyColor) {
 }
 
 float4 psmain(V2P i) : SV_Target {
-    float2 px = i.pos.xy;
+    float2 px = i.pos.xy - size.zw;
     float3 dirView = normalize(float3(lerp(tans.x, tans.y, i.uv.x), lerp(tans.z, tans.w, i.uv.y), -1));
     if (mismatch(kMismatchShift)) {
         // A pose error: the view is turned 0.2 deg to the left (the scene moves right).
@@ -288,6 +290,7 @@ float4 psmain(V2P i) : SV_Target {
         bool noTint{false};
         bool debug{false};
         bool traceInset{false};
+        bool atlas{false};
         uint32_t mismatches{0}; // bit mask, as in the shader
     };
 
@@ -359,6 +362,8 @@ float4 psmain(V2P i) : SV_Target {
                 o.debug = true;
             } else if (a == "--trace-inset") {
                 o.traceInset = true;
+            } else if (a == "--atlas") {
+                o.atlas = true;
             } else if (a == "--mismatch" && i + 1 < argc) {
                 // Comma-separated names, or "all".
                 std::string list = argv[++i];
@@ -381,7 +386,7 @@ float4 psmain(V2P i) : SV_Target {
                 }
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
-                       "[--debug] [--trace-inset] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
+                       "[--debug] [--trace-inset] [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
@@ -901,16 +906,31 @@ int main(int argc, char** argv) {
         CHECK_HR(g_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)));
     }
 
-    // Swapchains: one per view, plus the UI layers.
+    // Swapchains: one per view (or, with --atlas, one per left/right pair of views, side by side), plus the UI layers.
     std::vector<Swapchain> viewSwapchains;
+    uint32_t viewSwapchain[kMaxViews]{};  // index in viewSwapchains
+    XrRect2Di viewRect[kMaxViews]{};
     std::vector<std::string> labelLine1, labelLine2;
     for (uint32_t i = 0; i < viewCount; i++) {
-        viewSwapchains.push_back(
-            CreateSwapchain(session, sizes[i].recommendedImageRectWidth, sizes[i].recommendedImageRectHeight));
+        const int32_t width = (int32_t)sizes[i].recommendedImageRectWidth;
+        const int32_t height = (int32_t)sizes[i].recommendedImageRectHeight;
+        if (options.atlas) {
+            if (i % 2 == 0) {
+                const int32_t pairWidth = std::max(width, (int32_t)sizes[i + 1].recommendedImageRectWidth);
+                const int32_t pairHeight = std::max(height, (int32_t)sizes[i + 1].recommendedImageRectHeight);
+                viewSwapchains.push_back(CreateSwapchain(session, 2 * pairWidth, pairHeight));
+            }
+            viewSwapchain[i] = (uint32_t)viewSwapchains.size() - 1;
+            viewRect[i] = {{(int32_t)(i % 2) * (viewSwapchains.back().width / 2), 0}, {width, height}};
+        } else {
+            viewSwapchains.push_back(CreateSwapchain(session, width, height));
+            viewSwapchain[i] = i;
+            viewRect[i] = {{0, 0}, {width, height}};
+        }
         char text[128];
         sprintf_s(text, "VIEW %u  %s", i, quad ? kViewNames[i] : kStereoNames[i]);
         labelLine1.push_back(text);
-        sprintf_s(text, "%dx%d  %s", viewSwapchains[i].width, viewSwapchains[i].height, modeName);
+        sprintf_s(text, "%dx%d  %s%s", width, height, modeName, options.atlas ? "  atlas" : "");
         labelLine2.push_back(text);
     }
     ComPtr<ID3D12Resource> labelUpload;
@@ -1052,8 +1072,8 @@ int main(int argc, char** argv) {
                                                                       {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW});
         if (frameState.shouldRender) {
             uint32_t indices[kMaxViews];
-            for (uint32_t i = 0; i < viewCount; i++) {
-                indices[i] = AcquireAndWait(viewSwapchains[i]);
+            for (uint32_t s = 0; s < viewSwapchains.size(); s++) {
+                indices[s] = AcquireAndWait(viewSwapchains[s]);
             }
             ID3D12GraphicsCommandList* list = BeginCommands();
             list->SetGraphicsRootSignature(rootSignature.Get());
@@ -1064,7 +1084,8 @@ int main(int argc, char** argv) {
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             const float time = (float)((frameState.predictedDisplayTime - firstDisplayTime) / 1e9);
             for (uint32_t i = 0; i < viewCount; i++) {
-                const Swapchain& sc = viewSwapchains[i];
+                const Swapchain& sc = viewSwapchains[viewSwapchain[i]];
+                const XrRect2Di& rect = viewRect[i];
                 const XrQuaternionf& q = views[i].pose.orientation;
                 const XrVector3f& o = views[i].pose.position;
                 ViewConstants c{};
@@ -1093,24 +1114,34 @@ int main(int argc, char** argv) {
                 c.misc[1] = (float)(frames % 1000000);
                 c.misc[2] = (float)i;
                 c.misc[3] = quad && i >= 2 ? (float)options.mismatches : 0.f;
-                c.size[0] = (float)sc.width;
-                c.size[1] = (float)sc.height;
+                c.size[0] = (float)rect.extent.width;
+                c.size[1] = (float)rect.extent.height;
+                c.size[2] = (float)rect.offset.x;
+                c.size[3] = (float)rect.offset.y;
                 list->SetGraphicsRoot32BitConstants(0, sizeof(c) / 4, &c, 0);
-                const D3D12_VIEWPORT viewport{0, 0, (float)sc.width, (float)sc.height, 0, 1};
-                const D3D12_RECT scissor{0, 0, sc.width, sc.height};
+                const D3D12_VIEWPORT viewport{(float)rect.offset.x,
+                                              (float)rect.offset.y,
+                                              (float)rect.extent.width,
+                                              (float)rect.extent.height,
+                                              0,
+                                              1};
+                const D3D12_RECT scissor{rect.offset.x,
+                                         rect.offset.y,
+                                         rect.offset.x + rect.extent.width,
+                                         rect.offset.y + rect.extent.height};
                 list->RSSetViewports(1, &viewport);
                 list->RSSetScissorRects(1, &scissor);
-                list->OMSetRenderTargets(1, &sc.rtvs[indices[i]], FALSE, nullptr);
+                list->OMSetRenderTargets(1, &sc.rtvs[indices[viewSwapchain[i]]], FALSE, nullptr);
                 list->DrawInstanced(3, 1, 0, 0);
 
                 projectionViews[i].pose = views[i].pose;
                 projectionViews[i].fov = views[i].fov;
                 projectionViews[i].subImage.swapchain = sc.handle;
-                projectionViews[i].subImage.imageRect = {{0, 0}, {sc.width, sc.height}};
+                projectionViews[i].subImage.imageRect = rect;
             }
             SubmitCommands();
-            for (uint32_t i = 0; i < viewCount; i++) {
-                Release(viewSwapchains[i]);
+            for (uint32_t s = 0; s < viewSwapchains.size(); s++) {
+                Release(viewSwapchains[s]);
             }
         }
 

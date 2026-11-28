@@ -66,6 +66,8 @@ namespace virtualdesktop_openxr {
             float outline[4];
             float inspect[4];
             float tint[4];
+            float outerClamp[4];
+            float innerClamp[4];
         };
 
         // An inner FOV of the given fraction of the outer one, centred on the given direction (angles, radians) and
@@ -96,6 +98,14 @@ namespace virtualdesktop_openxr {
             out[1] = (float)rect.extent.height / desc.Height;
             out[2] = (float)rect.offset.x / desc.Width;
             out[3] = (float)rect.offset.y / desc.Height;
+        }
+
+        // The texture uv range of the rect's texel centres (min.xy, max.zw), to keep bilinear filtering inside it.
+        void setUvClamp(float out[4], const XrRect2Di& rect, const ovrTextureSwapChainDesc& desc) {
+            out[0] = (rect.offset.x + 0.5f) / desc.Width;
+            out[1] = (rect.offset.y + 0.5f) / desc.Height;
+            out[2] = (rect.offset.x + rect.extent.width - 0.5f) / desc.Width;
+            out[3] = (rect.offset.y + rect.extent.height - 0.5f) / desc.Height;
         }
 
     } // namespace
@@ -383,6 +393,32 @@ namespace virtualdesktop_openxr {
                                      view.subImage.imageRect);
         }
 
+        // Log how the app lays out its views (swapchains, array slices, rects) when it changes, for the first changes
+        // only (a dynamic resolution would change it every frame).
+        {
+            static std::string lastLayout;
+            static uint32_t layoutLogs = 0;
+            std::string layout;
+            for (uint32_t viewIndex = 0; viewIndex < 4; viewIndex++) {
+                const XrSwapchainSubImage& subImage = proj.views[viewIndex].subImage;
+                const Swapchain& swapchain = *(Swapchain*)subImage.swapchain;
+                layout += fmt::format("{}view {}: swapchain {} {}x{}x{} slice {} rect {}",
+                                      viewIndex ? "; " : "",
+                                      viewIndex,
+                                      (void*)subImage.swapchain,
+                                      swapchain.ovrDesc.Width,
+                                      swapchain.ovrDesc.Height,
+                                      swapchain.xrDesc.arraySize,
+                                      subImage.imageArrayIndex,
+                                      xr::ToString(subImage.imageRect));
+            }
+            if (layout != lastLayout && layoutLogs < 10) {
+                Log("Quad views layout: %s\n", layout.c_str());
+                lastLayout = layout;
+                layoutLogs++;
+            }
+        }
+
         // We are about to do something destructive to the application context. Save the context. It will be restored
         // at the end of xrEndFrame().
         if (m_d3d11Device == m_ovrSubmissionDevice && !m_d3d11ContextState) {
@@ -471,6 +507,8 @@ namespace virtualdesktop_openxr {
                 setTangents(constants.innerTan, innerView.fov);
                 setUvTransform(constants.outerUv, outerRect, outerSwapchain.ovrDesc);
                 setUvTransform(constants.innerUv, innerRect, innerSwapchain.ovrDesc);
+                setUvClamp(constants.outerClamp, outerRect, outerSwapchain.ovrDesc);
+                setUvClamp(constants.innerClamp, innerRect, innerSwapchain.ovrDesc);
 
                 // Outer view space -> inner view space. The positions are the same eye, so only the rotation counts.
                 const auto outerOrientation = LoadXrQuaternion(outerView.pose.orientation);

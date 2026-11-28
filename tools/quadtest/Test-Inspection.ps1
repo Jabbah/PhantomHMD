@@ -43,7 +43,9 @@ $all = @(
     @{ Name = 'loupe-edge';   Settings = @{ magnifier = 8; magnifier_at_edge = 1 }; Args = '--mismatch shift'; Cursor = @(0.3, 0.45) },
     @{ Name = 'loupe-cursor'; Settings = @{ magnifier = 4 };                    Args = '--mismatch lod'; Cursor = @(0.5, 0.5) },
     @{ Name = 'reticle';      Settings = @{ gaze_reticle = 1 };                 Args = '--mismatch all'; Cursor = @(0.62, 0.4); Foveated = $true },
-    @{ Name = 'loupe-stereo'; Settings = @{ magnifier = 4 };                    Args = '--stereo'; Cursor = @(0.5, 0.55) }
+    @{ Name = 'loupe-stereo'; Settings = @{ magnifier = 4 };                    Args = '--stereo'; Cursor = @(0.5, 0.55) },
+    # Both inner views side by side in one swapchain: the left inner view's right edge must not pick up the right one.
+    @{ Name = 'atlas-edge';   Settings = @{ magnifier = 8; magnifier_at_edge = 1; inset_outline = 0 }; Args = '--atlas'; Cursor = @(0.8, 0.5) }
 )
 if ($Cases.Count) { $all = $all | Where-Object { $Cases -contains $_.Name } }
 
