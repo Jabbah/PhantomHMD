@@ -32,7 +32,10 @@
 //   3. latency: the gaze returned is the sample from `latency` ago.
 //   4. noise: Gaussian, per axis, in degrees.
 //   5. loss: random dropouts (rate and duration), and a manual "gaze lost" toggle.
-//   6. lock to centre: overrides everything.
+//   6. hold: the raw gaze as it was when the hold started, with no saccades, latency, noise or dropouts. Held with C
+//      while looking, and automatically while the magnifier is on (so the inset stays put while the cursor moves the
+//      loupe). Lock to centre (settings panel) and manual loss override it.
+//   7. lock to centre: overrides everything.
 // The gaze is one (cyclopean) direction in view space; it feeds XR_EXT_eye_gaze_interaction, the COMBINED_EYE_VARJO
 // space and the foveated inner views.
 //
@@ -56,7 +59,7 @@ namespace phantomhmd {
     enum class GazeCommand {
         CycleSource,
         ToggleLoss,
-        ToggleCentreLock,
+        ToggleHold,
         CycleLatency,
         CycleNoise,
         ToggleDropouts,
@@ -76,8 +79,9 @@ namespace phantomhmd {
         // Live only, never saved.
         bool manualLoss{false};
         bool centreLock{false};
+        bool hold{false};  // the manual hold (C), not the magnifier's
 
-        // From settings.json (manualLoss and centreLock are off).
+        // From settings.json (manualLoss, centreLock and hold are off).
         static GazeConfig Load();
         // To settings.json (without saving the file).
         void Store() const;
@@ -117,6 +121,9 @@ namespace phantomhmd {
         GazeConfig GetConfig() const;
         void SetConfig(const GazeConfig& config);
 
+        // The magnifier's hold (on while the magnifier is on), on top of the manual one.
+        void SetAutoHold(bool hold);
+
         // A short description of the gaze state for the viewer's title.
         std::string GetStatus() const;
 
@@ -135,6 +142,8 @@ namespace phantomhmd {
         bool GetCursorGaze(float& x, float& y);
         void UpdateSaccadesLocked(LONGLONG now, float& x, float& y);
         void PickSaccadeTargetLocked(LONGLONG now);
+        void RestartSaccadesLocked(float x, float y);
+        void SetHoldLocked(bool manual, bool automatic);
         void LogState(const char* what) const;
         double Seconds(LONGLONG qpcDelta) const {
             return qpcDelta / m_qpcFrequency;
@@ -165,6 +174,9 @@ namespace phantomhmd {
         float m_dropoutRate{0};  // per second
         bool m_manualLoss{false};
         bool m_centreLock{false};
+        bool m_manualHold{false};
+        bool m_autoHold{false};
+        float m_heldX{0}, m_heldY{0};
 
         // Sampler state (sampler thread, under m_mutex).
         std::deque<Sample> m_samples;

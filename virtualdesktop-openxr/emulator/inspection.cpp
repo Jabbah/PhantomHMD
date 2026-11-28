@@ -79,13 +79,20 @@ namespace phantomhmd {
     }
 
     void Inspection::SetConfig(const InspectionConfig& config) {
-        std::unique_lock lock(m_mutex);
-        m_config = config;
-        clampConfig(m_config);
+        bool wasOn, isOn;
+        {
+            std::unique_lock lock(m_mutex);
+            wasOn = m_config.magnifier != 0;
+            m_config = config;
+            clampConfig(m_config);
+            isOn = m_config.magnifier != 0;
+        }
+        NotifyMagnifier(wasOn, isOn);
     }
 
     void Inspection::OnCommand(InspectionCommand command) {
         std::unique_lock lock(m_mutex);
+        const bool wasOn = m_config.magnifier != 0;
         switch (command) {
         case InspectionCommand::CycleInsetView:
             m_config.insetView = (InsetView)(((uint32_t)m_config.insetView + 1) % (uint32_t)InsetView::Count);
@@ -109,6 +116,9 @@ namespace phantomhmd {
             Log("Inspection: gaze reticle %s\n", m_config.reticle ? "on" : "off");
             break;
         }
+        const bool isOn = m_config.magnifier != 0;
+        lock.unlock();
+        NotifyMagnifier(wasOn, isOn);
     }
 
     std::string Inspection::GetStatus() const {

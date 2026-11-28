@@ -401,11 +401,12 @@ namespace phantomhmd {
         }
         if (ImGui::CollapsingHeader("Hotkeys")) {
             ImGui::TextWrapped(
-                "Hold Right Ctrl or Mouse Back to look (mouse steers the head). While looking:\n"
+                "Hold Right Ctrl, Left Ctrl (when the app has the focus) or Mouse Back to look (mouse steers the "
+                "head). While looking:\n"
                 "  W/S/A/D/E/Q move, R recentre\n"
                 "  O inset outline, P this panel\n"
-                "  I inset view, M magnifier, V gaze reticle\n"
-                "  G gaze source, L gaze lost, C lock to centre\n"
+                "  I inset view, M magnifier (holds the gaze), V gaze reticle\n"
+                "  G gaze source, L gaze lost, C hold the gaze\n"
                 "  T latency, N noise, B random dropouts\n"
                 "Numpad 8/2/4/6/9/3 move and Numpad 5 recentres at any time.\n"
                 "Hotkey changes are not saved; changes made here are.");
@@ -577,10 +578,13 @@ namespace phantomhmd {
         changed |= ImGui::SliderFloat("Dropouts", &config.dropoutRatePerMinute, 0.f, 120.f, "%.0f / min");
         changed |= ImGui::SliderFloat("Dropout length", &config.dropoutDurationMs, 10.f, 2000.f, "%.0f ms");
 
+        liveChanged |= ImGui::Checkbox("Hold", &config.hold);
+        ImGui::SameLine();
         liveChanged |= ImGui::Checkbox("Gaze lost", &config.manualLoss);
         ImGui::SameLine();
         liveChanged |= ImGui::Checkbox("Lock to centre", &config.centreLock);
-        HelpMarker("Not saved: they are off when a session starts.");
+        HelpMarker("Hold keeps the gaze where it was, with no saccades, latency, noise or dropouts (the magnifier also "
+                   "holds it while it is on). Not saved: they are off when a session starts.");
 
         XrVector2f angles{};
         double age = 0;
@@ -615,6 +619,9 @@ namespace phantomhmd {
             changed = true;
         }
         changed |= ImGui::Checkbox("Invert look up/down", &config.invertY);
+        changed |= ImGui::Checkbox("Left Ctrl looks too", &config.leftCtrlLooks);
+        HelpMarker("Left Ctrl is a look key while the app has the focus (the app then never sees it). Turn this off if "
+                   "the app needs Left Ctrl.");
         float speed = config.moveSpeed / 1000.f;
         if (ImGui::SliderFloat("Move speed", &speed, 0.05f, 5.f, "%.2f m/s")) {
             config.moveSpeed = speed * 1000.f;

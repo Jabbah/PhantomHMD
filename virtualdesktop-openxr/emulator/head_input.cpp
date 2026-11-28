@@ -152,6 +152,7 @@ namespace phantomhmd {
         config.invertY = GetSetting("look_invert_y", 0.f) != 0.f;
         config.moveSpeed = std::clamp(GetSetting("move_speed", 500.f), 1.f, 20000.f);
         config.insetOutline = GetSetting("inset_outline", 1.f) != 0.f;
+        config.leftCtrlLooks = GetSetting("look_left_ctrl", 1.f) != 0.f;
         return config;
     }
 
@@ -161,6 +162,7 @@ namespace phantomhmd {
         settings.SetNumber("look_invert_y", invertY ? 1.f : 0.f);
         settings.SetNumber("move_speed", std::round(moveSpeed));
         settings.SetNumber("inset_outline", insetOutline ? 1.f : 0.f);
+        settings.SetNumber("look_left_ctrl", leftCtrlLooks ? 1.f : 0.f);
     }
 
     HeadConfig HeadInput::GetConfig() const {
@@ -169,6 +171,7 @@ namespace phantomhmd {
         config.invertY = m_invertY;
         config.moveSpeed = m_metersPerSecond * 1000.f;
         config.insetOutline = m_insetOutline;
+        config.leftCtrlLooks = m_leftCtrlLooks;
         return config;
     }
 
@@ -177,6 +180,7 @@ namespace phantomhmd {
         m_invertY = config.invertY;
         m_metersPerSecond = std::clamp(config.moveSpeed, 1.f, 20000.f) / 1000.f;
         m_insetOutline = config.insetOutline;
+        m_leftCtrlLooks = config.leftCtrlLooks;
     }
 
     void HeadInput::Recentre() {
@@ -209,7 +213,7 @@ namespace phantomhmd {
                 }
             }
         }
-        m_lookByButton = m_lookByKey = m_looking = m_restoreCursorPending = false;
+        m_lookByButton = m_lookByKey = m_lookByLeftCtrl = m_leftCtrlGames = m_looking = m_restoreCursorPending = false;
         m_lookingPublic = false;
         for (uint32_t i = 0; i < LetterKeyCount; i++) {
             m_letterOurs[i] = m_letterGames[i] = false;
@@ -232,9 +236,10 @@ namespace phantomhmd {
         m_threadId = 0;
         m_thread = std::thread([this] { ThreadMain(); });
 
-        Log("Head input: hold Mouse Back or Right Ctrl to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
+        Log("Head input: hold Mouse Back or Right Ctrl%s to look (%.3f deg/px%s), Numpad 8/2/4/6/9/3 to move (%.2f m/s), "
             "Numpad 5 to recentre; while looking also W/S/A/D/E/Q to move, R to recentre, O to toggle the inset "
             "outline, I/M/V for the inspection overlays and P to open the settings panel\n",
+            m_leftCtrlLooks ? " (or Left Ctrl while the app has the focus)" : "",
             m_radiansPerPixel.load() * 180.f / k_pi,
             m_invertY ? ", inverted" : "",
             m_metersPerSecond.load());
@@ -310,7 +315,7 @@ namespace phantomhmd {
             DispatchMessage(&msg);
         }
 
-        m_lookByButton = m_lookByKey = false;
+        m_lookByButton = m_lookByKey = m_lookByLeftCtrl = false;
         SetLooking(false);
 
         if (mouseHook) {
@@ -337,14 +342,49 @@ namespace phantomhmd {
         return CallNextHookEx(nullptr, code, wParam, lParam);
     }
 
+    bool HeadInput::IsAppForeground() {
+        const HWND foreground = GetForegroundWindow();
+        if (!foreground) {
+            return false;
+        }
+        DWORD processId = 0;
+        GetWindowThreadProcessId(foreground, &processId);
+        return processId == GetCurrentProcessId() || foreground == GetConsoleWindow();
+    }
+
     // Returns true to swallow the key.
     bool HeadInput::OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event) {
         const bool down = !(event.flags & LLKHF_UP);
 
         if (event.vkCode == VK_RCONTROL) {
             m_lookByKey = down;
-            SetLooking(m_lookByButton || m_lookByKey);
+            SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
             return true;
+        }
+
+        // Left Ctrl looks only while the app (or its console) has the focus, so Ctrl shortcuts keep working in other
+        // windows. AltGr sends a fake Left Ctrl (scan code 0x21D), which is left alone. Whoever got the press keeps the
+        // key until it is released.
+        if (event.vkCode == VK_LCONTROL && !(event.scanCode & 0x200)) {
+            if (down) {
+                if (m_lookByLeftCtrl) {
+                    return true;
+                }
+                if (!m_leftCtrlGames && m_leftCtrlLooks && IsAppForeground()) {
+                    m_lookByLeftCtrl = true;
+                    SetLooking(true);
+                    return true;
+                }
+                m_leftCtrlGames = true;
+                return false;
+            }
+            if (m_lookByLeftCtrl) {
+                m_lookByLeftCtrl = false;
+                SetLooking(m_lookByButton || m_lookByKey);
+                return true;
+            }
+            m_leftCtrlGames = false;
+            return false;
         }
 
         if (event.flags & LLKHF_EXTENDED) {
@@ -451,7 +491,7 @@ namespace phantomhmd {
                     if (firstPress && m_gazeCommandHandler) {
                         static constexpr GazeCommand commands[] = {GazeCommand::CycleSource,
                                                                    GazeCommand::ToggleLoss,
-                                                                   GazeCommand::ToggleCentreLock,
+                                                                   GazeCommand::ToggleHold,
                                                                    GazeCommand::CycleLatency,
                                                                    GazeCommand::CycleNoise,
                                                                    GazeCommand::ToggleDropouts};
@@ -554,7 +594,7 @@ namespace phantomhmd {
         // Mouse Back is the look button and never reaches the game.
         if (button == 3) {
             m_lookByButton = down;
-            SetLooking(m_lookByButton || m_lookByKey);
+            SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
             return true;
         }
 

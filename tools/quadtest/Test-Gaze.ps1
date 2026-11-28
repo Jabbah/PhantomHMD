@@ -1,6 +1,6 @@
 # Scripted check of the emulated gaze (Phase 6): runs quadtest (quad views, foveated) on this repo's PhantomHMD
-# build, moves the cursor over the viewer's eye panes and sends the gaze hotkeys, then prints quadtest's output (inner
-# FOVs and the COMBINED_EYE_VARJO gaze, once a second) next to what was done when.
+# build, moves the cursor over the viewer's eye panes and sends the gaze hotkeys (and the magnifier key, which holds
+# the gaze), then prints quadtest's output (inner FOVs and the COMBINED_EYE_VARJO gaze, once a second) next to what was done when.
 # Usage: Test-Gaze.ps1 [-Runtime <manifest>]
 # The cursor is moved and Right Ctrl is pressed by this script: don't touch the mouse or keyboard while it runs.
 param([string]$Runtime = '')
@@ -38,7 +38,7 @@ function Send-Key([byte]$vk, [byte]$scan, [bool]$extended, [bool]$up) {
 }
 # Hold Right Ctrl (look), tap a letter key (by scan code), release.
 function Send-GazeKey([string]$letter) {
-    $scans = @{ G = 0x22; L = 0x26; C = 0x2E; T = 0x14; N = 0x31; B = 0x30; O = 0x18 }
+    $scans = @{ G = 0x22; L = 0x26; C = 0x2E; T = 0x14; N = 0x31; B = 0x30; O = 0x18; M = 0x32 }
     $vk = [byte][char]$letter
     Send-Key 0xA3 0x1D $true $false
     Start-Sleep -Milliseconds 50
@@ -54,7 +54,7 @@ $env:DISABLE_XR_APILAYER_MBUCCHIA_toolkit = '1'
 $env:XR_APILAYER_JABBAH_PERFMON_DISABLE = '1'
 $env:DISABLE_OpenXRObsMirror = '1'
 $env:DISABLE_XR_APILAYER_VIRTUALDESKTOP_OCULUS_COMPATIBILITY = '1'
-$p = Start-Process $exe -ArgumentList @('--seconds', 26, '--no-layers') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
+$p = Start-Process $exe -ArgumentList @('--seconds', 36, '--no-layers') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
 $start = Get-Date
 function Stamp([string]$what) { '{0,5:F1}s  {1}' -f ((Get-Date) - $start).TotalSeconds, $what }
 
@@ -89,10 +89,15 @@ Capture 'gaze-right.png'; Start-Sleep -Seconds 1
 Move-ToPane 0 0.65 0.4;   Stamp 'cursor: back to u=0.65 v=0.40'; Start-Sleep -Seconds 1
 Send-GazeKey 'L';         Stamp 'L: gaze lost (expect invalid, inset centred)'; Start-Sleep -Seconds 2
 Send-GazeKey 'L';         Stamp 'L: gaze back'; Start-Sleep -Seconds 1
-Send-GazeKey 'C';         Stamp 'C: centre lock (expect 0, 0)'; Start-Sleep -Seconds 2
-Send-GazeKey 'C';         Stamp 'C: unlocked'; Start-Sleep -Seconds 1
-Send-GazeKey 'N'; Send-GazeKey 'N'; Send-GazeKey 'N'; Stamp 'N x3: noise 2 deg (expect jitter)'; Start-Sleep -Seconds 2
+Send-GazeKey 'C';         Stamp 'C: hold (expect 25.2, 17.4)'; Start-Sleep -Milliseconds 500
+Move-ToPane 1 0.25 0.75;  Stamp 'cursor: right pane (expect still 25.2, 17.4)'; Start-Sleep -Seconds 1
+Send-GazeKey 'N'; Send-GazeKey 'N'; Send-GazeKey 'N'; Stamp 'N x3: noise 2 deg while held (expect no jitter)'; Start-Sleep -Seconds 2
+Send-GazeKey 'C';         Stamp 'C: released (expect -37.4, -37.4 with jitter)'; Start-Sleep -Seconds 2
 Send-GazeKey 'N'; Send-GazeKey 'N'; Stamp 'N x2: noise off'
+Move-ToPane 0 0.65 0.4;   Stamp 'cursor: back to u=0.65 v=0.40'; Start-Sleep -Seconds 1
+Send-GazeKey 'M';         Stamp 'M: magnifier 2x (expect the gaze held at 25.2, 17.4)'; Start-Sleep -Milliseconds 500
+Move-ToPane 0 0.5 0.5;    Stamp 'cursor: left pane centre (expect still 25.2, 17.4)'; Start-Sleep -Seconds 2
+Send-GazeKey 'M'; Send-GazeKey 'M'; Send-GazeKey 'M'; Stamp 'M x3: magnifier off (expect 0, 0)'; Start-Sleep -Seconds 1
 Send-GazeKey 'G';         Stamp 'G: random saccades (expect a new gaze every second or so)'; Start-Sleep -Seconds 3
 Send-GazeKey 'G'; Send-GazeKey 'G'; Stamp 'G x2: back to the cursor'
 $p.WaitForExit(40000) | Out-Null

@@ -174,6 +174,12 @@ namespace virtualdesktop_openxr {
                 m_headInput.SetGazeCommandHandler({});
             }
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
+            // The magnifier holds the gaze, so the inset stays put while the cursor moves the loupe.
+            if (m_eyeTrackingType == EyeTracking::Emulated) {
+                m_inspection.SetMagnifierHandler([this](bool on) { m_emulatedGaze.SetAutoHold(on); });
+            } else {
+                m_inspection.SetMagnifierHandler({});
+            }
             m_inspection.Start();
             m_headInput.SetInspectionCommandHandler(
                 [this](phantomhmd::InspectionCommand command) { m_inspection.OnCommand(command); });

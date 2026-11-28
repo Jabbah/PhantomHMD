@@ -27,13 +27,14 @@
 // - Input comes from low-level hooks (WH_MOUSE_LL, WH_KEYBOARD_LL) on a dedicated thread. Raw Input is not used: we
 //   run inside the game's process, and Raw Input registration is per process, so registering it would take the
 //   game's own keyboard/mouse registration away from it.
-// - Holding a look key (mouse side button "back", or Right Ctrl) turns mouse movement into yaw/pitch. While looking,
-//   mouse movement, wheel and clicks are swallowed, so the game does not see them. The hook only stops mouse
+// - Holding a look key (mouse side button "back", Right Ctrl, or Left Ctrl while the app or its console window has the
+//   focus) turns mouse movement into yaw/pitch. While looking, mouse movement, wheel and clicks are swallowed, so the game does not see them. The hook only stops mouse
 //   messages; Raw Input still reports swallowed mouse events, so GetRawInputData()/GetRawInputBuffer() are detoured
 //   (Detours, in-process) to blank the mouse data the game reads back while looking. Mouse Back is always blanked.
 //   GameInput is not covered.
-// - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys and
-//   the look keys are always swallowed while the hooks are installed, so they never reach the game.
+// - Numpad keys move the head (8/2 forward/back, 4/6 left/right, 9/3 up/down) and Numpad 5 recentres. These keys,
+//   Right Ctrl and Mouse Back are always swallowed while the hooks are installed, so they never reach the game; Left
+//   Ctrl only when it goes down while the app has the focus (it then doesn't reach the game either).
 // - For keyboards without a numpad: while a look key is held, W/S move forward/back, A/D left/right, E/Q up/down and
 //   R recentres. Also while looking: O toggles the quad-views inset outline, P opens or closes the settings panel,
 //   I/M/V are inspection commands (see inspection.h) and G/L/C/T/N/B are gaze commands (see emulated_gaze.h). Those
@@ -44,6 +45,7 @@
 //     look_invert_y     1 to invert pitch (default 0)
 //     move_speed        millimetres per second (default 500)
 //     inset_outline     1 to show the quad-views inset outline when the session starts (default 1)
+//     look_left_ctrl    1 to make Left Ctrl a look key too (default 1)
 
 #ifdef PHANTOM_HMD
 
@@ -57,6 +59,7 @@ namespace phantomhmd {
         bool invertY{false};
         float moveSpeed{500};  // mm/s
         bool insetOutline{true};
+        bool leftCtrlLooks{true};
 
         static HeadConfig Load();
         // To settings.json (without saving the file).
@@ -132,6 +135,7 @@ namespace phantomhmd {
         bool OnKeyboard(WPARAM message, const KBDLLHOOKSTRUCT& event);
         bool OnMouse(WPARAM message, const MSLLHOOKSTRUCT& event);
         void SetLooking(bool looking);
+        static bool IsAppForeground();
         void IntegrateMovementLocked(LONGLONG now);
         void RecentreLocked();
 
@@ -145,10 +149,13 @@ namespace phantomhmd {
         std::atomic<float> m_radiansPerPixel{0};
         std::atomic<bool> m_invertY{false};
         std::atomic<float> m_metersPerSecond{0};
+        std::atomic<bool> m_leftCtrlLooks{true};
 
         // Look state (hook thread only).
         bool m_lookByButton{false};
-        bool m_lookByKey{false};
+        bool m_lookByKey{false};  // Right Ctrl
+        bool m_lookByLeftCtrl{false};
+        bool m_leftCtrlGames{false};  // Left Ctrl went down for the game
         bool m_looking{false};
         POINT m_anchor{};
         POINT m_restoreCursor{};

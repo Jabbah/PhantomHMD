@@ -38,28 +38,28 @@ The game keeps the keyboard focus; these keys are read with low-level hooks.
 
 | Key | Action |
 |---|---|
-| Hold **Right Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile) |
+| Hold **Right Ctrl**, **Left Ctrl** or **Mouse Back** | Look: the mouse turns the head (the game doesn't see the mouse meanwhile). Left Ctrl only works while the game has the focus (so Ctrl shortcuts keep working elsewhere), and the game then never sees it; turn it off with `look_left_ctrl` if the game needs Left Ctrl |
 | While looking: **W/S, A/D, E/Q** | Move forward/back, left/right, up/down (also Numpad 8/2, 4/6, 9/3) |
 | While looking: **R** | Recentre (also Numpad 5) |
 | While looking: **O** | Show/hide the outline of the quad-views inset |
 | While looking: **G** | Gaze source: cursor → random saccades → saccade pattern |
 | While looking: **L** | Gaze lost on/off (the app gets no gaze; the inset goes back to the centre) |
-| While looking: **C** | Lock the gaze to the centre on/off |
+| While looking: **C** | Hold the gaze where it is on/off (no saccades, latency, noise or dropouts while held) |
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
 | While looking: **I** | Inset view: normal → tint → flicker → difference (see *Inspection* below) |
-| While looking: **M** | Magnifier: off → 2× → 4× → 8× |
+| While looking: **M** | Magnifier: off → 2× → 4× → 8× (holds the gaze while on) |
 | While looking: **V** | Gaze reticle on/off |
 | While looking: **P** | Show/hide the settings panel (also the viewer's window menu: *Settings panel*) |
 
-**Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
+**Gaze:** the cursor over an eye pane of the viewer is where the eyes look. Outside the panes, and while looking, the gaze holds its last position. A held gaze (C, or the magnifier) stays where it was until released; lock to the centre is in the settings panel. The gaze state is shown in the viewer's title. The gaze drives `XR_EXT_eye_gaze_interaction`, the `COMBINED_EYE_VARJO` space and the foveated inset.
 
 **Inspection:** tools for finding where a quad views app renders its inner (focus) views differently from its outer (context) views. They are drawn in the viewer only; the app never sees them.
 - *Tint* colours the inset, so its area shows even where it blends in.
 - *Flicker* alternates between the composited image and the outer view alone, so whatever the inner views render differently (exposure, detail level, shadows, anti-aliasing) flickers.
 - *Difference* shows `|inner − outer|` times a gain inside the inset (and the outer view dimmed around it). The two are compared at the outer view's resolution, so the inner view's extra sharpness alone doesn't show.
-- The *magnifier* is a point-sampled loupe at the cursor. In a quad views session it reads the composited image (which has the inner views' pixel density), so 4× means 4 viewer pixels per image pixel. It can show the nearest point of the inset's edge instead of the area under the cursor.
+- The *magnifier* is a point-sampled loupe at the cursor. While it is on, the gaze is held, so the inset stays put and the cursor moves only the loupe (to look at another gaze direction, turn it off, move, and turn it on again). In a quad views session it reads the composited image (which has the inner views' pixel density), so 4× means 4 viewer pixels per image pixel. It can show the nearest point of the inset's edge instead of the area under the cursor.
 - The *gaze reticle* marks the emulated gaze on each eye pane.
 
 Tint, flicker and difference need quad views; the magnifier and the reticle work in stereo too.
@@ -76,6 +76,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `look_sensitivity` | 150 | Head turn in millidegrees per pixel |
 | `look_invert_y` | 0 | 1 inverts the pitch |
 | `move_speed` | 500 | Head movement in mm/s |
+| `look_left_ctrl` | 1 | 0 makes Left Ctrl an ordinary key (only Right Ctrl and Mouse Back look) |
 | `gaze_enabled` | 1 | 0 reports no eye tracker |
 | `gaze_rate` | 200 | Eye tracker rate in Hz |
 | `gaze_latency` | 0 | Gaze latency in ms |

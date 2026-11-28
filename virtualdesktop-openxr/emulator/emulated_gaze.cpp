@@ -137,6 +137,8 @@ namespace phantomhmd {
             m_saccadeStart = m_nextSaccade = Now();
             m_saccadeDuration = 0;
             m_patternIndex = 0;
+            m_manualHold = m_autoHold = false;
+            m_heldX = m_heldY = 0;
         }
 
         m_stopEvent.create(wil::EventOptions::ManualReset);
@@ -150,7 +152,7 @@ namespace phantomhmd {
             m_saccadeRange / k_degrees,
             m_fixationSeconds * 1000.f,
             m_dropoutDuration * 1000.f);
-        Log("Emulated gaze: while looking, G cycles the source, L toggles gaze loss, C locks to the centre, T cycles "
+        Log("Emulated gaze: while looking, G cycles the source, L toggles gaze loss, C holds the gaze, T cycles "
             "the latency, N the noise, B toggles random dropouts\n");
         LogState("start");
     }
@@ -193,7 +195,13 @@ namespace phantomhmd {
                 // 1/2. Raw gaze: the cursor or the saccade generator.
                 float x = m_lastRawX, y = m_lastRawY;
                 bool valid = m_lastRawValid;
-                if (m_source == Cursor) {
+                const bool held = m_manualHold || m_autoHold;
+                if (held) {
+                    // 6 (hold): the held gaze, with no saccades, noise or dropouts.
+                    x = m_heldX;
+                    y = m_heldY;
+                    valid = true;
+                } else if (m_source == Cursor) {
                     if (looking) {
                         // Hold: the cursor is pinned (or moved away) while the head is steered.
                     } else if (overPane) {
@@ -215,8 +223,8 @@ namespace phantomhmd {
                 m_lastRawValid = valid;
 
                 // 5 (random part). Dropouts start at random with the given rate and last the given duration.
-                bool dropped = now < m_dropoutUntil;
-                if (!dropped && m_dropoutRate > 0) {
+                bool dropped = !held && now < m_dropoutUntil;
+                if (!held && !dropped && m_dropoutRate > 0) {
                     std::uniform_real_distribution<float> uniform(0.f, 1.f);
                     if (uniform(m_random) < m_dropoutRate / rate) {
                         m_dropoutUntil = now + (LONGLONG)(m_dropoutDuration * m_qpcFrequency);
@@ -230,8 +238,8 @@ namespace phantomhmd {
                 sample.time = now;
                 sample.x = x;
                 sample.y = y;
-                sample.nx = normal(m_random);
-                sample.ny = normal(m_random);
+                sample.nx = held ? 0.f : normal(m_random);
+                sample.ny = held ? 0.f : normal(m_random);
                 sample.valid = valid;
                 sample.dropped = dropped;
                 m_samples.push_back(sample);
@@ -337,7 +345,7 @@ namespace phantomhmd {
             return false;
         }
 
-        // 6. Lock to centre overrides everything.
+        // 7. Lock to centre overrides everything.
         if (m_centreLock) {
             angles = {0, 0};
             if (ageSeconds) {
@@ -349,6 +357,15 @@ namespace phantomhmd {
         // 5 (manual part).
         if (m_manualLoss) {
             return false;
+        }
+
+        // 6 (hold): exactly the held gaze, at once.
+        if (m_manualHold || m_autoHold) {
+            angles = {m_heldX, m_heldY};
+            if (ageSeconds) {
+                *ageSeconds = 0;
+            }
+            return true;
         }
 
         // 3. Latency: the newest sample at least `latency` old.
@@ -385,11 +402,7 @@ namespace phantomhmd {
             case GazeCommand::CycleSource:
                 m_source = (Source)((m_source + 1) % SourceCount);
                 if (m_source != Cursor) {
-                    // Start saccading from where the gaze is.
-                    m_saccadeStartX = m_saccadeTargetX = m_lastRawX;
-                    m_saccadeStartY = m_saccadeTargetY = m_lastRawY;
-                    m_saccadeDuration = 0;
-                    m_saccadeStart = m_nextSaccade = Now();
+                    RestartSaccadesLocked(m_lastRawX, m_lastRawY);
                     m_patternIndex = (uint32_t)std::size(k_pattern) - 1;
                 }
                 what = "source";
@@ -398,9 +411,9 @@ namespace phantomhmd {
                 m_manualLoss = !m_manualLoss;
                 what = "loss";
                 break;
-            case GazeCommand::ToggleCentreLock:
-                m_centreLock = !m_centreLock;
-                what = "centre lock";
+            case GazeCommand::ToggleHold:
+                SetHoldLocked(!m_manualHold, m_autoHold);
+                what = "hold";
                 break;
             case GazeCommand::CycleLatency:
                 m_latencySeconds = NextStep(k_latencySteps, std::size(k_latencySteps), m_latencySeconds);
@@ -439,6 +452,7 @@ namespace phantomhmd {
         config.fixationMs = m_fixationSeconds * 1000.f;
         config.manualLoss = m_manualLoss;
         config.centreLock = m_centreLock;
+        config.hold = m_manualHold;
         return config;
     }
 
@@ -446,11 +460,7 @@ namespace phantomhmd {
         std::unique_lock lock(m_mutex);
         const Source source = (Source)std::min(config.source, (uint32_t)SourceCount - 1);
         if (source != m_source && source != Cursor) {
-            // Start saccading from where the gaze is.
-            m_saccadeStartX = m_saccadeTargetX = m_lastRawX;
-            m_saccadeStartY = m_saccadeTargetY = m_lastRawY;
-            m_saccadeDuration = 0;
-            m_saccadeStart = m_nextSaccade = Now();
+            RestartSaccadesLocked(m_lastRawX, m_lastRawY);
             m_patternIndex = (uint32_t)std::size(k_pattern) - 1;
         }
         m_source = source;
@@ -472,6 +482,41 @@ namespace phantomhmd {
         m_fixationSeconds = std::clamp(config.fixationMs, 10.f, 10000.f) / 1000.f;
         m_manualLoss = config.manualLoss;
         m_centreLock = config.centreLock;
+        SetHoldLocked(config.hold, m_autoHold);
+    }
+
+    void EmulatedGaze::SetAutoHold(bool hold) {
+        {
+            std::unique_lock lock(m_mutex);
+            if (hold == m_autoHold) {
+                return;
+            }
+            SetHoldLocked(m_manualHold, hold);
+        }
+        LogState(hold ? "magnifier on" : "magnifier off");
+    }
+
+    void EmulatedGaze::SetHoldLocked(bool manual, bool automatic) {
+        const bool wasHeld = m_manualHold || m_autoHold;
+        m_manualHold = manual;
+        m_autoHold = automatic;
+        const bool held = m_manualHold || m_autoHold;
+        if (held && !wasHeld) {
+            // Hold the raw gaze (before latency and noise). The hold keys are pressed while looking, when the raw gaze
+            // already holds, so this is where the gaze was before the look key went down.
+            m_heldX = m_lastRawX;
+            m_heldY = m_lastRawY;
+        } else if (!held && wasHeld && m_source != Cursor) {
+            // Saccade from the held gaze on.
+            RestartSaccadesLocked(m_heldX, m_heldY);
+        }
+    }
+
+    void EmulatedGaze::RestartSaccadesLocked(float x, float y) {
+        m_saccadeStartX = m_saccadeTargetX = x;
+        m_saccadeStartY = m_saccadeTargetY = y;
+        m_saccadeDuration = 0;
+        m_saccadeStart = m_nextSaccade = Now();
     }
 
     std::string EmulatedGaze::GetStatus() const {
@@ -492,6 +537,8 @@ namespace phantomhmd {
         }
         if (m_centreLock) {
             status += ", CENTRE";
+        } else if (m_manualHold || m_autoHold) {
+            status += ", HELD";
         }
         return status;
     }

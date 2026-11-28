@@ -50,7 +50,7 @@ tools\quadtest\bin\quadtest.exe
 `Test-QuadTest.ps1 [-Seconds 8] [-Out quadtest.png] [-QuadArgs '--no-layers']` runs it on this repo's PhantomHMD build and saves a capture of the viewer window to `bin\`.
 
 Two scripts check PhantomHMD's emulated gaze. Both move the cursor and press Right Ctrl, so leave the mouse and keyboard alone while they run:
-- `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, centre lock, noise, saccades), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
+- `Test-Gaze.ps1`: moves the cursor over the eye panes and sends the gaze keys (loss, hold, noise, saccades) and the magnifier key (which holds the gaze), then prints the inner FOVs and the gaze once a second next to what was done when. It saves captures to `bin\gaze-left.png` and `bin\gaze-right.png`.
 - `Test-GazeLatency.ps1`: measures how long the inset takes to follow a cursor move, with no added latency and with 200 ms, then counts random dropouts (it sets `gaze_dropout_rate` to 60 for the run and restores it).
 
 `Test-Inspection.ps1 [-Cases 'tint','diff-all'] [-Seconds 5]` checks PhantomHMD's inspection overlays: it runs quadtest once per case (normal, tint, difference with and without mismatches, flicker, the magnifier at the cursor and at the inset edge, the reticle, the magnifier in stereo), with the overlay selected through `settings.json` (restored afterwards), and saves a capture of the viewer per case to `bin\inspect-<case>.png`. It moves the cursor, so leave the mouse alone while it runs.

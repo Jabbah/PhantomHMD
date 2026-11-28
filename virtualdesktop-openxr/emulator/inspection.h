@@ -36,6 +36,8 @@
 //   zoom is in viewer pixels per pixel of the composited image (which has the inner views' pixel density); in a stereo
 //   session, per viewer pixel. It shows the area under the cursor, or around the nearest point of the inset's edge
 //   (magnifier_at_edge).
+//   While the magnifier is on, the emulated gaze is held (see emulated_gaze.h), so the inset stays put while the cursor
+//   moves the loupe.
 // - Gaze reticle (V while looking): where the emulated gaze is, on each eye pane.
 //
 // Settings (settings.json, see settings.h; read when the session is created, and editable live in the settings panel):
@@ -77,11 +79,21 @@ namespace phantomhmd {
       public:
         void Start() {
             SetConfig(InspectionConfig::Load());
+            const bool on = GetConfig().magnifier != 0;
+            if (m_magnifierHandler) {
+                m_magnifierHandler(on);
+            }
         }
 
         InspectionConfig GetConfig() const;
         void SetConfig(const InspectionConfig& config);
         void OnCommand(InspectionCommand command);
+
+        // Called (on the thread making the change, outside the lock) when the magnifier turns on or off. Set before
+        // Start().
+        void SetMagnifierHandler(std::function<void(bool on)> handler) {
+            m_magnifierHandler = std::move(handler);
+        }
 
         // A short description for the viewer's title ("" when nothing is on).
         std::string GetStatus() const;
@@ -89,8 +101,15 @@ namespace phantomhmd {
         static const char* GetInsetViewName(InsetView view);
 
       private:
+        void NotifyMagnifier(bool wasOn, bool isOn) const {
+            if (wasOn != isOn && m_magnifierHandler) {
+                m_magnifierHandler(isOn);
+            }
+        }
+
         mutable std::mutex m_mutex;
         InspectionConfig m_config;
+        std::function<void(bool)> m_magnifierHandler;
     };
 
 } // namespace phantomhmd
