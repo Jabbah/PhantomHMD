@@ -31,6 +31,7 @@
 #include <backends/imgui_impl_win32.h>
 
 #include "settings_panel.h"
+#include "ui_mode.h"
 #include "settings.h"
 #include "log.h"
 
@@ -131,6 +132,7 @@ namespace phantomhmd {
 
     void SettingsPanel::ThreadMain() {
         SetThreadDescription(GetCurrentThread(), L"PhantomHMD Settings Panel");
+        UiMode::MarkOwnThread();
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
         WNDCLASSEXW wndClassEx = {sizeof(wndClassEx)};
@@ -705,6 +707,19 @@ namespace phantomhmd {
         }
         if (ImGui::Button("Recentre")) {
             head->Recentre();
+        }
+        bool uiMode = UiMode::Get().IsEnabled();
+        if (ImGui::Checkbox("UI mode", &uiMode)) {
+            UiMode::Get().SetEnabled(uiMode);
+        }
+        HelpMarker(fmt::format("The mouse over the viewer drives the app's menus: where the cursor points on the "
+                               "UI layer, the app is told its cursor is, and clicks and the wheel go to it ({}). "
+                               "On by default, and remembered.",
+                               DescribeHotkey(Hotkey::UiMode))
+                       .c_str());
+        if (const std::string status = UiMode::Get().GetStatus(); !status.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", status.c_str());
         }
 
         if (changed) {

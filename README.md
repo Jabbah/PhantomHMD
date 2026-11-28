@@ -11,6 +11,7 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 - Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset, independent of Virtual Desktop and of any real headset.
 - A viewer window beside the game that never takes the focus from it, with the quad and cylinder UI layers.
 - Mouse and keyboard head control while the game keeps the focus.
+- UI mode: point and click at the game's VR menus in the viewer.
 - Varjo quad views: the inner views are composited into the viewer, with an outline.
 - Emulated eye tracking: the cursor over the viewer is the gaze, and the foveated inset follows it. Latency, noise, dropouts, generated saccades and scripted gaze paths that replay the same way every time.
 - Headset presets (FOV, resolution, refresh rate, IPD, canting, quad-views sizes), a settings file and a settings panel.
@@ -84,6 +85,8 @@ When the game starts VR, the **viewer** opens: each eye's view side by side, in 
 
 **Eye gaze:** the cursor over an eye of the viewer is where the eyes look; the foveated inset follows it. Outside the viewer, and while looking around, the gaze stays where it was.
 
+**Menus (UI mode):** the mouse over the viewer drives the game's VR menus: point at a menu in the viewer and click or scroll. It is on by default; **U** while looking (or the viewer's window menu, or the panel) turns it off and on, and the choice is remembered. See *UI mode* below.
+
 The viewer's title shows the frame rate and the gaze state. Its window menu (right-click its title bar) opens the settings panel, takes a capture and turns the performance HUD on or off. The log is `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
 
 ## Hotkeys
@@ -111,6 +114,7 @@ The game keeps the keyboard focus, so PhantomHMD reads these keys with low-level
 | While looking: **T** | Gaze latency: 0 → 20 → 50 → 100 → 200 ms |
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
+| While looking: **U** | UI mode on/off: the mouse over the viewer drives the game's menus (also the panel, and the viewer's window menu) |
 
 The look key and the any-time keys (Right Ctrl, the numpad keys and Mouse Back) never reach the game, or any other program, while a VR session runs on PhantomHMD. The while-looking keys only act while a look key is held, and reach the game normally the rest of the time.
 
@@ -136,6 +140,7 @@ Keys go by their place on the keyboard (scan codes), named as on a US keyboard: 
 | `key_inset_outline`, `key_settings_panel`, `key_capture`, `key_perf_hud` | `O`, `P`, `X`, `H` | While looking |
 | `key_inset_view`, `key_magnifier`, `key_gaze_reticle` | `I`, `M`, `V` | While looking |
 | `key_gaze_source`, `key_gaze_lost`, `key_gaze_hold`, `key_gaze_latency`, `key_gaze_noise`, `key_gaze_dropouts`, `key_gaze_restart` | `G`, `L`, `C`, `T`, `N`, `B`, `K` | While looking |
+| `key_ui_mode` | `U` | While looking |
 
 If two keys in `settings.json` are the same, the first in this table keeps it and the log says so. An unknown name keeps the default.
 
@@ -188,6 +193,8 @@ The images are copied on the GPU in the frame the capture is taken and written b
 - the pixels the app renders per frame, and for quad views, what stereo views covering the outer FOV at the inner views' pixel density would take;
 - the OpenXR API layers loaded. If OpenXR Toolkit or Quad-Views-Foveated is loaded, a warning shows (for 20 seconds after the session starts while the HUD is off).
 
+**UI mode:** for games that draw their VR menus as a quad (or cylinder) layer showing the same UI as the game's desktop window. The game's largest quad or cylinder layer is taken to be its UI, with the window's client area mapped onto it edge to edge. With UI mode on, the cursor over an eye pane of the viewer is traced through that eye's view to the UI layer, and where it hits, the game is told its cursor is at the matching point of its window: its `GetCursorPos()` and `GetCursorInfo()` return that point, and mouse moves, clicks and the wheel are sent to its window there (the clicks don't reach the viewer). The game draws its own cursor on its UI, so it shows up under the pointer in the viewer, which shows a cross. Below or beside the UI, the game's cursor stays where it last was and clicks do nothing; outside the viewer, the mouse works as usual. The gaze keeps following the cursor. UI mode is on by default and remembered between sessions (`ui_mode` in `settings.json`, 1 or 0); the viewer's title shows when it is on and whether the cursor is on the UI. It assumes the normal inset view (not the magnifier).
+
 **Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
 
 ## Settings
@@ -224,6 +231,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `capture_folder` | `Pictures\PhantomHMD` | Where captures go |
 | `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
 | `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
+| `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets
@@ -259,10 +267,11 @@ Your own presets are JSON files in `%LOCALAPPDATA%\PhantomHMD\presets\`, one per
 - **OpenXR Toolkit breaks quad views:** it drops the inner views, and the app fails (eg: with `XR_ERROR_POSE_INVALID`). `xr-launch.cmd` turns it off with `DISABLE_XR_APILAYER_MBUCCHIA_toolkit=1`; delete that line to keep it for stereo testing. The HUD warns when it is loaded.
 - **Quad-Views-Foveated is turned off too:** that layer adds quad views to headsets whose runtime lacks them, but PhantomHMD has its own, so the layer would only get between the app and PhantomHMD. `xr-launch.cmd` sets `DISABLE_XR_APILAYER_MBUCCHIA_quad_views_foveated=1`. The HUD warns when it is loaded. Other OpenXR API layers you have installed load as usual and are listed in the HUD.
 - **The hooks see every key, in every program.** While a session runs on PhantomHMD, the look key, the look button and the any-time keys (by default Right Ctrl, Mouse Back and the numpad movement keys) are taken everywhere, not only in the game. Rebind them, or set them to `None`, if you need them elsewhere. Games that read input through GameInput, rather than window messages or Raw Input, still see the mouse while you look around.
-- **Anti-cheat:** PhantomHMD runs inside the game's process (as every OpenXR runtime does) and uses low-level keyboard and mouse hooks and Detours (to filter Raw Input). It has not been tested with anti-cheat systems; don't use it in online games that have one.
+- **Anti-cheat:** PhantomHMD runs inside the game's process (as every OpenXR runtime does) and uses low-level keyboard and mouse hooks and Detours (to filter Raw Input). In UI mode it also detours the game's cursor calls (`GetCursorPos`, `GetCursorInfo`, `SetCursorPos`, `TrackMouseEvent`). It has not been tested with anti-cheat systems; don't use it in online games that have one.
 - **Not a real headset:** there is no headset compositor, reprojection or video encoder, so frame rates are higher than on a real headset and frame timings differ. PhantomHMD can't measure the app's GPU time (see the next point).
 - **Frame timing HUD:** the "app GPU" figure is the GPU time between markers at `xrBeginFrame` and `xrEndFrame` on the app's queue, which can include idle time and miss work submitted elsewhere; use PresentMon or the game's own counters for real GPU timings. A GPU time that reads n/a was under a microsecond or not available.
 - **The viewer can't take the focus**, so it can't take keyboard input either; the panel is mouse-only for the same reason.
+- **UI mode only works with games that read the cursor position** (window messages or `GetCursorPos`). A game whose menu cursor moves by Raw Input or DirectInput mouse motion alone still moves it by the mouse's motion, not to where you point.
 - **64-bit apps only** in the release zip.
 - **Not signed:** Windows SmartScreen or your antivirus may warn about the unsigned DLLs and scripts.
 - **Not conformant:** this runtime is not conformant per Khronos standards and cannot use the OpenXR trademark or logo. It is distributed as-is, without any warranties or conditions of any kind. Use at your own risk.

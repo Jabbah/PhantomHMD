@@ -38,6 +38,7 @@
 #include "emulator/presets.h"
 #include "emulator/settings.h"
 #include "emulator/settings_panel.h"
+#include "emulator/ui_mode.h"
 
 #include <RuntimeConfiguration.h>
 
@@ -676,6 +677,10 @@ namespace virtualdesktop_openxr {
         void drawViewerOverlays(ID3D11Texture2D* backBuffer, UINT width, UINT height);
         // Performance HUD and capture (emulator/capture_frame.cpp).
         void detectApiLayers();
+        // Logs the frame's composition layers whenever their structure changes (Phase 12: how a game draws its UI).
+        void logLayerStructure(const XrFrameEndInfo& frameEndInfo);
+        // UI mode (emulator/ui_mode.cpp): the frame's UI layer and the viewer's eye poses.
+        void updateUiModeTarget(const std::vector<ovrLayer_Union>& layers);
         // For the first projection layer of a frame: its pixel counts, and a capture's views.
         void onProjectionLayerSubmitted(const XrCompositionLayerProjection& proj);
         void captureViewerImage(ID3D11Texture2D* backBuffer, UINT width, UINT height);
@@ -903,6 +908,9 @@ namespace virtualdesktop_openxr {
         std::string m_capturedComposite[xr::StereoView::Count];
         std::string m_capturedViewer;
         XrSpace m_capturedLayerSpace{XR_NULL_HANDLE};
+        // The last logged layer structure, and how many changes were logged this session.
+        std::string m_lastLayerStructure;
+        uint32_t m_layerStructureLogs{0};
         XrTime m_capturedDisplayTime{0};
 #endif
         ovrMirrorTexture m_ovrMirrorSwapChain{nullptr};

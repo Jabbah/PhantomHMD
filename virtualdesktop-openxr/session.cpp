@@ -178,6 +178,9 @@ namespace virtualdesktop_openxr {
             }
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
             detectApiLayers();
+            phantomhmd::UiMode::Get().Start();
+            m_lastLayerStructure.clear();
+            m_layerStructureLogs = 0;
             m_frameStats.Reset();
             m_perfHud.Load();
             m_capture.Start();
@@ -302,6 +305,7 @@ namespace virtualdesktop_openxr {
         m_headInput.Stop();
         m_emulatedGaze.Stop();
         m_capture.Stop();
+        phantomhmd::UiMode::Get().Stop();
 #endif
 
         // Shutdown the mirror window.

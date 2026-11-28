@@ -463,6 +463,9 @@ namespace virtualdesktop_openxr {
                 m_gpuTimerPrecomposition[m_currentTimerIndex]->start();
             }
 
+#ifdef PHANTOM_HMD
+            logLayerStructure(*frameEndInfo);
+#endif
             m_precompositor.displayTime = frameEndInfo->displayTime;
             m_precompositor.isFirstProjectionLayer = true;
             m_precompositor.resolvedSwapchainImages.clear();
@@ -541,6 +544,9 @@ namespace virtualdesktop_openxr {
                 layersAllocator.push_back({});
                 layersAllocator.back().Header.Type = ovrLayerType_Disabled;
             }
+#ifdef PHANTOM_HMD
+            updateUiModeTarget(layersAllocator);
+#endif
 
 #ifdef PHANTOM_HMD
             if (m_gpuTimerPrecomposition[0]) {

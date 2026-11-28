@@ -182,6 +182,7 @@ namespace phantomhmd {
 
     void EmulatedGaze::ThreadMain() {
         SetThreadDescription(GetCurrentThread(), L"PhantomHMD Gaze");
+        UiMode::MarkOwnThread();
         // Cursor and window coordinates in physical pixels.
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -281,7 +282,7 @@ namespace phantomhmd {
 
         POINT cursor{};
         RECT client{};
-        if (!GetCursorPos(&cursor) || !GetClientRect(hwnd, &client) || !ScreenToClient(hwnd, &cursor)) {
+        if (!UiMode::GetRealCursorPos(&cursor) || !GetClientRect(hwnd, &client) || !ScreenToClient(hwnd, &cursor)) {
             return false;
         }
         const LONG paneWidth = client.right / 2;

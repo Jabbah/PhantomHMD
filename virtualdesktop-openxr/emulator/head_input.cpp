@@ -25,6 +25,7 @@
 #ifdef PHANTOM_HMD
 
 #include "head_input.h"
+#include "ui_mode.h"
 
 #include "log.h"
 #include "runtime.h"
@@ -294,6 +295,7 @@ namespace phantomhmd {
 
     void HeadInput::ThreadMain() {
         SetThreadDescription(GetCurrentThread(), L"PhantomHMD Head Input");
+        UiMode::MarkOwnThread();
 
         // Make sure the thread has a message queue before anyone can post WM_QUIT to it.
         MSG msg;
@@ -486,6 +488,9 @@ namespace phantomhmd {
                 m_toolCommandHandler(hotkey == Hotkey::Capture ? ToolCommand::Capture : ToolCommand::TogglePerfHud);
             }
             break;
+        case Hotkey::UiMode:
+            UiMode::Get().Toggle();
+            break;
         case Hotkey::InsetView:
         case Hotkey::Magnifier:
         case Hotkey::Reticle:
@@ -505,7 +510,7 @@ namespace phantomhmd {
                                                            GazeCommand::CycleNoise,
                                                            GazeCommand::ToggleDropouts,
                                                            GazeCommand::Restart};
-                static_assert(std::size(commands) == k_hotkeyCount - (uint32_t)Hotkey::GazeSource);
+                static_assert(std::size(commands) == (uint32_t)Hotkey::GazeRestart + 1 - (uint32_t)Hotkey::GazeSource);
                 m_gazeCommandHandler(commands[action - (uint32_t)Hotkey::GazeSource]);
             }
             break;
@@ -550,6 +555,11 @@ namespace phantomhmd {
             m_lookByButton = down;
             m_lookButtonHeld = down ? button : -1;
             SetLooking(m_lookByButton || m_lookByKey || m_lookByLeftCtrl);
+            return true;
+        }
+
+        // UI mode: over the viewer, the mouse goes to the game's UI (a release always follows its press there).
+        if (UiMode::Get().OnMouse(message, event, m_looking)) {
             return true;
         }
 
@@ -615,6 +625,7 @@ namespace phantomhmd {
         });
 
         if (looking) {
+            UiMode::Get().OnLookStarted();
             GetCursorPos(&m_anchor);
 
             MONITORINFO info{sizeof(info)};

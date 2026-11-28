@@ -74,6 +74,7 @@ namespace phantomhmd {
         GazeNoise,
         GazeDropouts,
         GazeRestart,
+        UiMode,
         Count
     };
 

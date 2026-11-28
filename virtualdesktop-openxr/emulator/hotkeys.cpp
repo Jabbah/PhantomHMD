@@ -67,6 +67,7 @@ namespace phantomhmd {
             {"key_gaze_noise", "Gaze noise", 0x31},
             {"key_gaze_dropouts", "Gaze dropouts", 0x30},
             {"key_gaze_restart", "Restart pattern/script", 0x25},
+            {"key_ui_mode", "UI mode", 0x16},
         };
         static_assert(std::size(k_hotkeys) == k_hotkeyCount);
 

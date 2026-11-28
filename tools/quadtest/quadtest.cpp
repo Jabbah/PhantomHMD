@@ -36,11 +36,15 @@
 // Without quad views the app falls back to stereo, so it runs on any D3D12 runtime.
 //
 // Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug] [--trace-inset]
-//                     [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all]
+//                     [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all] [--ui]
 // --atlas renders each pair of views (left/right) side by side in one swapchain, with each view's imageRect a half of
 // it, instead of one swapchain per view.
 // --mismatch renders the inner views deliberately different from the outer ones (brighter, turned 0.2 deg, denser
 // minor lines, the clock hand 100 ms behind, the floor shadow moved), to check a runtime's inspection tools.
+// --ui acts like a game with a desktop UI mirrored into VR, to check a runtime's UI mode: a 960x540 window whose
+// client area is the image of a 1920x1080 world-locked quad 1 m ahead (1.0 x 0.5625 m). The window prints the mouse
+// messages it gets ("ui: ...", client coordinates) and, when it changes, where GetCursorPos() puts the cursor in its
+// client area.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -61,6 +65,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <thread>
 
 using Microsoft::WRL::ComPtr;
 
@@ -293,6 +298,7 @@ float4 psmain(V2P i) : SV_Target {
         bool atlas{false};
         bool floatFormat{false};
         uint32_t mismatches{0}; // bit mask, as in the shader
+        bool ui{false};
     };
 
     // --mismatch names, in the shader's bit order.
@@ -367,6 +373,8 @@ float4 psmain(V2P i) : SV_Target {
                 o.atlas = true;
             } else if (a == "--float") {
                 o.floatFormat = true;
+            } else if (a == "--ui") {
+                o.ui = true;
             } else if (a == "--mismatch" && i + 1 < argc) {
                 // Comma-separated names, or "all".
                 std::string list = argv[++i];
@@ -389,11 +397,90 @@ float4 psmain(V2P i) : SV_Target {
                 }
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
-                       "[--debug] [--trace-inset] [--atlas] [--float] [--mismatch exposure,shift,lod,lag,shadow|all]\n");
+                       "[--debug] [--trace-inset] [--atlas] [--float] [--mismatch exposure,shift,lod,lag,shadow|all] "
+                       "[--ui]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
         return o;
+    }
+
+    // --ui: the "game window", on its own thread.
+    constexpr UINT_PTR kUiTimer = 1;
+    POINT g_uiLastCursor{-100000, -100000};
+    bool g_uiTracking = false;
+
+    LRESULT CALLBACK UiWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+        const int x = (short)LOWORD(lParam), y = (short)HIWORD(lParam);
+        switch (message) {
+        case WM_MOUSEMOVE:
+            printf("ui: move %d,%d\n", x, y);
+            if (!g_uiTracking) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
+                g_uiTracking = TrackMouseEvent(&track) != FALSE;
+            }
+            return 0;
+        case WM_MOUSELEAVE:
+            printf("ui: leave\n");
+            g_uiTracking = false;
+            return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+            printf("ui: %s %s %d,%d\n",
+                   message == WM_LBUTTONDOWN || message == WM_LBUTTONUP ? "left" : "right",
+                   message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ? "down" : "up",
+                   x,
+                   y);
+            return 0;
+        case WM_MOUSEWHEEL: {
+            POINT p{x, y};
+            ScreenToClient(hwnd, &p);
+            printf("ui: wheel %d at %ld,%ld\n", (short)HIWORD(wParam), p.x, p.y);
+            return 0;
+        }
+        case WM_TIMER: {
+            POINT p{};
+            if (GetCursorPos(&p) && ScreenToClient(hwnd, &p) && (p.x != g_uiLastCursor.x || p.y != g_uiLastCursor.y)) {
+                g_uiLastCursor = p;
+                printf("ui: GetCursorPos %ld,%ld\n", p.x, p.y);
+            }
+            return 0;
+        }
+        case WM_CLOSE:
+            return 0;
+        }
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    void UiWindowThread() {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = UiWindowProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"QuadTestUiWindow";
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)GetStockObject(DKGRAY_BRUSH);
+        RegisterClassW(&wc);
+        RECT rect{0, 0, 960, 540};
+        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+        const HWND hwnd = CreateWindowW(L"QuadTestUiWindow",
+                                        L"quadtest UI",
+                                        WS_OVERLAPPEDWINDOW,
+                                        40,
+                                        40,
+                                        rect.right - rect.left,
+                                        rect.bottom - rect.top,
+                                        nullptr,
+                                        nullptr,
+                                        wc.hInstance,
+                                        nullptr);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetTimer(hwnd, kUiTimer, 100, nullptr);
+        MSG msg;
+        while (!g_quit && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            DispatchMessageW(&msg);
+        }
     }
 
     void WaitForGpu(UINT64 value) {
@@ -947,7 +1034,13 @@ int main(int argc, char** argv) {
     ComPtr<ID3D12Resource> labelUpload;
     ComPtr<ID3D12Resource> labels = CreateLabels(labelLine1, labelLine2, srvHeap.Get(), labelUpload);
 
-    Swapchain worldQuad, headQuad, cylinder;
+    Swapchain worldQuad, headQuad, cylinder, uiQuad;
+    if (options.ui) {
+        // Per monitor aware, so the window's client area is 960x540 physical pixels.
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        uiQuad = CreateSwapchain(session, 1920, 1080);
+        std::thread(UiWindowThread).detach();
+    }
     if (!options.noLayers) {
         worldQuad = CreateSwapchain(session, 512, 320);
         headQuad = CreateSwapchain(session, 256, 128);
@@ -1011,6 +1104,16 @@ int main(int argc, char** argv) {
                 }
                 Paint(cylinder, c);
             }
+        }
+        if (!painted && uiQuad.handle != XR_NULL_HANDLE) {
+            // A grid of tenths, so the viewer shows where the UI is.
+            const float grey[4] = {0.25f, 0.25f, 0.3f, 1}, darkGrey[4] = {0.15f, 0.15f, 0.2f, 1};
+            auto c = Card(grey, darkGrey);
+            for (int i = 1; i < 10; i++) {
+                c.push_back({i / 10.f - 0.001f, 0.0f, i / 10.f + 0.001f, 1.0f, {0.8f, 0.8f, 0.8f, 1}});
+                c.push_back({0.0f, i / 10.f - 0.002f, 1.0f, i / 10.f + 0.002f, {0.8f, 0.8f, 0.8f, 1}});
+            }
+            Paint(uiQuad, c);
         }
         painted = true;
 
@@ -1193,6 +1296,16 @@ int main(int argc, char** argv) {
         cyl.centralAngle = 1.2f;
         cyl.aspectRatio = 4.8f;
 
+        // --ui: the UI, 1 m ahead, 1.0 x 0.5625 m (16:9).
+        XrCompositionLayerQuad ui{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        ui.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        ui.space = localSpace;
+        ui.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        ui.subImage.swapchain = uiQuad.handle;
+        ui.subImage.imageRect = {{0, 0}, {uiQuad.width, uiQuad.height}};
+        ui.pose = {{0, 0, 0, 1}, {0, 0, -1.f}};
+        ui.size = {1.f, 0.5625f};
+
         std::vector<const XrCompositionLayerBaseHeader*> layers;
         if (frameState.shouldRender) {
             layers.push_back((const XrCompositionLayerBaseHeader*)&projection);
@@ -1202,6 +1315,9 @@ int main(int argc, char** argv) {
                 }
                 layers.push_back((const XrCompositionLayerBaseHeader*)&world);
                 layers.push_back((const XrCompositionLayerBaseHeader*)&head);
+            }
+            if (uiQuad.handle != XR_NULL_HANDLE) {
+                layers.push_back((const XrCompositionLayerBaseHeader*)&ui);
             }
         }
         XrFrameEndInfo endInfo{XR_TYPE_FRAME_END_INFO};
@@ -1221,7 +1337,7 @@ int main(int argc, char** argv) {
     for (auto& sc : viewSwapchains) {
         xrDestroySwapchain(sc.handle);
     }
-    for (auto* sc : {&worldQuad, &headQuad, &cylinder}) {
+    for (auto* sc : {&worldQuad, &headQuad, &cylinder, &uiQuad}) {
         if (sc->handle != XR_NULL_HANDLE) {
             xrDestroySwapchain(sc->handle);
         }

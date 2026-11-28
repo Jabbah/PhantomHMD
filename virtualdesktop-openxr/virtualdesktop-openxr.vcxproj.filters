@@ -56,6 +56,9 @@
     <ClInclude Include="emulator\inspection.h">
       <Filter>Emulator</Filter>
     </ClInclude>
+    <ClInclude Include="emulator\ui_mode.h">
+      <Filter>Emulator</Filter>
+    </ClInclude>
     <ClInclude Include="emulator\presets.h">
       <Filter>Emulator</Filter>
     </ClInclude>
@@ -194,6 +197,9 @@
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\capture.cpp">
+      <Filter>Emulator</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator\ui_mode.cpp">
       <Filter>Emulator</Filter>
     </ClCompile>
     <ClCompile Include="emulator\capture_frame.cpp">
