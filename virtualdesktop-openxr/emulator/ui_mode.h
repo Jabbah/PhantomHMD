@@ -45,6 +45,10 @@
 
 namespace phantomhmd {
 
+    // Posted to the viewer window when a click over it went to the app (UI mode), so the app gets the keyboard focus
+    // too (viewer_focus_app).
+    constexpr UINT k_viewerClickedMessage = WM_APP + 0x51;
+
     // The UI layer and the views the viewer shows, in the layer's frame (world, or head for a head-locked layer).
     struct UiTarget {
         bool valid{false};
@@ -97,6 +101,15 @@ namespace phantomhmd {
         // One line for the viewer's title and the panel (empty while off).
         std::string GetStatus() const;
 
+        // The app's main window: its largest visible window that has no owner and isn't ours (the foreground one if
+        // that qualifies). Any thread.
+        static HWND FindAppWindow();
+        // Whether the foreground window is one of the app's own (not the viewer or the panel).
+        static bool AppHasFocus();
+        // Gives the app's main window the foreground (and so the keyboard) unless the app has it already, or the window
+        // is minimized. Windows may refuse unless the user just clicked one of our windows. True when the app has it.
+        static bool FocusApp();
+
         // Our threads always see the real cursor.
         static void MarkOwnThread();
         static BOOL GetRealCursorPos(POINT* point);
@@ -110,7 +123,6 @@ namespace phantomhmd {
       private:
         UiMode() = default;
 
-        HWND FindGameWindow() const;
         // Viewer client point (physical pixels) -> UV on the UI layer. False when it misses.
         bool MapToLayer(const UiTarget& target, float clientX, float clientY, float clientWidth, float clientHeight,
                         float& u, float& v) const;

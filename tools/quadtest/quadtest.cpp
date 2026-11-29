@@ -36,7 +36,9 @@
 // Without quad views the app falls back to stereo, so it runs on any D3D12 runtime.
 //
 // Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] [--debug] [--trace-inset]
-//                     [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all] [--ui]
+//                     [--atlas] [--mismatch exposure,shift,lod,lag,shadow|all] [--ui] [--session-delay S]
+// --session-delay waits S seconds before the first frame (the --ui window is already open), as a game that loads for
+// a while before it shows anything in VR.
 // --atlas renders each pair of views (left/right) side by side in one swapchain, with each view's imageRect a half of
 // it, instead of one swapchain per view.
 // --mismatch renders the inner views deliberately different from the outer ones (brighter, turned 0.2 deg, denser
@@ -299,6 +301,8 @@ float4 psmain(V2P i) : SV_Target {
         bool floatFormat{false};
         uint32_t mismatches{0}; // bit mask, as in the shader
         bool ui{false};
+        // Seconds to wait before the first frame (and so before a runtime's viewer opens).
+        double sessionDelay{0};
     };
 
     // --mismatch names, in the shader's bit order.
@@ -373,6 +377,8 @@ float4 psmain(V2P i) : SV_Target {
                 o.atlas = true;
             } else if (a == "--float") {
                 o.floatFormat = true;
+            } else if (a == "--session-delay" && i + 1 < argc) {
+                o.sessionDelay = atof(argv[++i]);
             } else if (a == "--ui") {
                 o.ui = true;
             } else if (a == "--mismatch" && i + 1 < argc) {
@@ -398,7 +404,7 @@ float4 psmain(V2P i) : SV_Target {
             } else {
                 printf("Usage: quadtest.exe [--seconds N] [--stereo] [--no-foveated] [--no-layers] [--no-tint] "
                        "[--debug] [--trace-inset] [--atlas] [--float] [--mismatch exposure,shift,lod,lag,shadow|all] "
-                       "[--ui]\n");
+                       "[--ui] [--session-delay S]\n");
                 exit(a == "--help" || a == "-h" ? 0 : 1);
             }
         }
@@ -1049,6 +1055,10 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (options.sessionDelay > 0) {
+        printf("Waiting %.1f s before the first frame\n", options.sessionDelay);
+        Sleep((DWORD)(options.sessionDelay * 1000));
+    }
     bool running = false, exitRequested = false, painted = false, exitSent = false;
     const auto start = std::chrono::steady_clock::now();
     auto lastPrint = start;

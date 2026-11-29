@@ -26,11 +26,13 @@
 // - Always on top and never activated, so the game keeps keyboard focus even when the viewer is clicked.
 // - Shows OVRNull's mirror texture (both eyes side by side) per the viewer layout and zoom (viewer_layout.h): both
 //   eyes side by side or stacked, or one eye, zoomed in. The mirror texture is drawn larger when zoomed, so the zoomed
-//   image stays sharp, and copied as-is when it already is the viewer's image (side by side, 1x).
-// - The client area keeps the layout's aspect ratio while resizing; a layout change refits the window's height.
+//   image stays sharp.
+// - The window can have any shape (the eye panes are letterboxed in it) and be maximized; it has no taskbar button.
 // - First placement is beside the game window. Once the user moves or resizes the viewer, its placement is saved in
 //   settings.json and reused.
-// - Its window menu (right-click the title bar) opens the settings panel.
+// - Its window menu (right-click the title bar) opens the settings panel, which can also be docked in the viewer.
+// - The app gets the keyboard focus when the viewer opens (a game started from a launcher may not have it), and when
+//   the viewer is clicked (viewer_focus_app, default 1), so its keys work without clicking its own window first.
 // - The window thread is per-monitor DPI aware, so the image is not scaled by DWM on a high-DPI desktop.
 // - The window thread only pumps messages. Rendering and Present() happen on the app's frame thread, right after
 //   ovr_EndFrame(), using a flip-model swapchain that never blocks the app.
@@ -80,6 +82,10 @@ namespace virtualdesktop_openxr {
         constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX;
         constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         constexpr UINT_PTR k_titleTimerId = 1;
+        // Gives the app the focus once it has a window, for a while after the viewer opens.
+        constexpr UINT_PTR k_focusTimerId = 2;
+        constexpr UINT k_focusPeriodMs = 250;
+        constexpr ULONGLONG k_focusForMs = 10000;
         // Often enough for the gaze status in the title to follow the hotkeys.
         constexpr UINT k_titlePeriodMs = 250;
         constexpr LONG k_minClientHeight = 120;
@@ -218,6 +224,46 @@ namespace virtualdesktop_openxr {
             }
         }
 
+        bool focusAppEnabled() {
+            return phantomhmd::Settings::Get().GetNumber("viewer_focus_app", 1.f) != 0.f;
+        }
+
+        // For k_focusForMs after the viewer opens, the app gets the focus whenever it doesn't have it (a launcher can
+        // keep it, or take it back), unless the focus moved after the user's own input (they switched away).
+        ULONGLONG g_focusUntil = 0;
+        bool g_focusHad = false;
+        DWORD g_focusInputTime = 0;
+        void focusAppAtStart(HWND hwnd) {
+            LASTINPUTINFO input{sizeof(input)};
+            GetLastInputInfo(&input);
+            const bool expired = GetTickCount64() >= g_focusUntil;
+            if (phantomhmd::UiMode::AppHasFocus()) {
+                g_focusHad = true;
+                g_focusInputTime = input.dwTime;
+            } else if (g_focusHad && input.dwTime != g_focusInputTime) {
+                Log("Viewer: the app's window lost the keyboard focus after user input; left as is\n");
+                KillTimer(hwnd, k_focusTimerId);
+                return;
+            } else if (!expired && phantomhmd::UiMode::FocusApp()) {
+                Log("Viewer: gave the app's window the keyboard focus\n");
+                g_focusHad = true;
+                g_focusInputTime = input.dwTime;
+            }
+            if (expired) {
+                if (!g_focusHad) {
+                    Log("Viewer: could not give the app's window the keyboard focus\n");
+                }
+                KillTimer(hwnd, k_focusTimerId);
+            }
+        }
+
+        // A click on the viewer (or one UI mode sent to the app): the app should get the keys that follow.
+        void focusAppOnClick() {
+            if (focusAppEnabled() && !phantomhmd::UiMode::AppHasFocus() && phantomhmd::UiMode::FocusApp()) {
+                Log("Viewer clicked: gave the app's window the keyboard focus\n");
+            }
+        }
+
         void updateClientSize(HWND hwnd) {
             RECT client{};
             GetClientRect(hwnd, &client);
@@ -343,6 +389,7 @@ namespace virtualdesktop_openxr {
             // The cursor over the eye panes is the emulated gaze.
             m_emulatedGaze.SetViewerWindow(hwnd);
             phantomhmd::UiMode::Get().SetViewerWindow(hwnd);
+            m_settingsPanel.SetViewerWindow(hwnd);
 
             // The window menu opens the settings panel.
             if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
@@ -378,6 +425,12 @@ namespace virtualdesktop_openxr {
                 Log("Viewer window maximized (viewer_maximized)\n");
             }
             SetTimer(hwnd, k_titleTimerId, k_titlePeriodMs, nullptr);
+            if (focusAppEnabled()) {
+                g_focusUntil = GetTickCount64() + k_focusForMs;
+                g_focusHad = false;
+                SetTimer(hwnd, k_focusTimerId, k_focusPeriodMs, nullptr);
+                focusAppAtStart(hwnd);
+            }
 
             MSG msg;
             while (GetMessage(&msg, nullptr, 0, 0) > 0) {
@@ -387,6 +440,7 @@ namespace virtualdesktop_openxr {
 
             m_emulatedGaze.SetViewerWindow(nullptr);
             phantomhmd::UiMode::Get().SetViewerWindow(nullptr);
+            m_settingsPanel.SetViewerWindow(nullptr);
             if (owner) {
                 DestroyWindow(owner);
             }
@@ -931,6 +985,21 @@ namespace virtualdesktop_openxr {
             savePlacement(hwnd);
             return 0;
 
+        case WM_WINDOWPOSCHANGED: {
+            // DefWindowProc() sends WM_SIZE and WM_MOVE. A docked panel follows the viewer, and any panel stays above it.
+            const LRESULT result = DefWindowProc(hwnd, msg, wParam, lParam);
+            m_settingsPanel.OnViewerChanged();
+            return result;
+        }
+
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN:
+        case WM_XBUTTONDOWN:
+        case phantomhmd::k_viewerClickedMessage:
+            focusAppOnClick();
+            break;
+
         case WM_DPICHANGED: {
             const RECT* suggested = reinterpret_cast<RECT*>(lParam);
             SetWindowPos(hwnd,
@@ -1023,6 +1092,9 @@ namespace virtualdesktop_openxr {
             break;
 
         case WM_TIMER:
+            if (wParam == k_focusTimerId) {
+                focusAppAtStart(hwnd);
+            }
             if (wParam == k_titleTimerId) {
                 std::string title =
                     fmt::format(RUNTIME_PRETTY_NAME " - {} ({} FPS)", m_applicationName.c_str(), g_fps.load());
@@ -1070,6 +1142,7 @@ namespace virtualdesktop_openxr {
 
         case WM_DESTROY:
             KillTimer(hwnd, k_titleTimerId);
+            KillTimer(hwnd, k_focusTimerId);
             PostQuitMessage(0);
             return 0;
         }

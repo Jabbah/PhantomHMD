@@ -46,9 +46,17 @@ namespace phantomhmd {
 
         constexpr wchar_t k_className[] = L"PhantomHMDSettingsPanel";
         constexpr DWORD k_style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
+        // Docked in the viewer: no frame.
+        constexpr DWORD k_dockedStyle = WS_POPUP;
+        constexpr DWORD k_styleMask = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
         constexpr DWORD k_exStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         constexpr UINT WM_PANEL_TOGGLE = WM_APP + 1;
         constexpr UINT WM_PANEL_QUIT = WM_APP + 2;
+        constexpr UINT WM_PANEL_VIEWER = WM_APP + 3;
+        // Logical (96 dpi) sizes of the docked panel (its height is the viewer's) and of its collapsed tab.
+        constexpr int k_dockedWidth = 440;
+        constexpr int k_tabWidth = 30;
+        constexpr int k_tabHeight = 90;
         // Logical (96 dpi) size of a new panel. Once the contents are laid out, a new panel's height
         // fits them (capped to the work area).
         constexpr int k_defaultWidth = 480;
@@ -131,6 +139,18 @@ namespace phantomhmd {
         }
     }
 
+    void SettingsPanel::SetViewerWindow(HWND hwnd) {
+        m_viewer = hwnd;
+        OnViewerChanged();
+    }
+
+    void SettingsPanel::OnViewerChanged() {
+        const HWND hwnd = m_hwnd;
+        if (hwnd) {
+            PostMessage(hwnd, WM_PANEL_VIEWER, 0, 0);
+        }
+    }
+
     void SettingsPanel::ThreadMain() {
         SetThreadDescription(GetCurrentThread(), L"PhantomHMD Settings Panel");
         UiMode::MarkOwnThread();
@@ -191,6 +211,8 @@ namespace phantomhmd {
         }
 
         m_hwnd = hwnd;
+        m_docked = Settings::Get().GetNumber("panel_docked", 0.f) != 0.f;
+        m_collapsed = Settings::Get().GetNumber("panel_collapsed", 0.f) != 0.f;
         // Open if it was open when the last session ended.
         if (ok && Settings::Get().GetNumber("panel_open", 1.f) != 0.f) {
             SetVisible(true);
@@ -198,7 +220,9 @@ namespace phantomhmd {
         MSG msg{};
         bool quit = false;
         while (!quit) {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, m_visible ? k_framePeriodMs : INFINITE, QS_ALLINPUT);
+            // Docked, it is hidden while the viewer is (minimized, or not open yet).
+            const bool shown = m_visible && IsWindowVisible(hwnd);
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, shown ? k_framePeriodMs : INFINITE, QS_ALLINPUT);
             while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
                 if (msg.message == WM_QUIT) {
                     quit = true;
@@ -207,8 +231,12 @@ namespace phantomhmd {
                 TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
-            if (!quit && ok && m_visible) {
+            if (!quit && ok && m_visible && IsWindowVisible(hwnd)) {
                 Render();
+            }
+            if (!quit && m_placementDue) {
+                m_placementDue = false;
+                UpdatePlacement();
             }
             if (m_saveDue && Now() >= m_saveDue) {
                 m_saveDue = 0;
@@ -270,58 +298,126 @@ namespace phantomhmd {
             m_presets = ListPresets();
             m_selectedPreset = Settings::Get().GetString("preset", GetDefaultPresetName());
             m_gazeEnabled = Settings::Get().GetNumber("gaze_enabled", 1.f) != 0.f;
-
-            if (!m_placed) {
-                m_placed = true;
-                RECT rect{};
-                if (!LoadPlacement(rect)) {
-                    // Top left of the work area of the monitor with the cursor (the viewer, usually).
-                    POINT cursor{};
-                    GetCursorPos(&cursor);
-                    MONITORINFO monitorInfo{sizeof(monitorInfo)};
-                    GetMonitorInfo(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitorInfo);
-                    const float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(
-                        MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY));
-                    const LONG width = (LONG)(k_defaultWidth * scale);
-                    // 16 px margin above and below.
-                    const LONG height = std::min((LONG)(k_defaultHeight * scale),
-                                                 monitorInfo.rcWork.bottom - monitorInfo.rcWork.top - 32);
-                    rect = {monitorInfo.rcWork.left + 16,
-                            monitorInfo.rcWork.top + 16,
-                            monitorInfo.rcWork.left + 16 + width,
-                            monitorInfo.rcWork.top + 16 + height};
-                    // A couple of frames lets ImGui settle the layout first.
-                    m_fitFrames = 2;
-                }
-                SetWindowPos(hwnd,
-                             HWND_TOPMOST,
-                             rect.left,
-                             rect.top,
-                             rect.right - rect.left,
-                             rect.bottom - rect.top,
-                             SWP_NOACTIVATE);
-            }
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        } else {
-            ShowWindow(hwnd, SW_HIDE);
-            if (m_capturingHotkey >= 0) {
-                m_capturingHotkey = -1;
-                if (m_host.head) {
-                    m_host.head->CancelKeyCapture();
-                }
+        } else if (m_capturingHotkey >= 0) {
+            m_capturingHotkey = -1;
+            if (m_host.head) {
+                m_host.head->CancelKeyCapture();
             }
         }
         m_visible = visible;
+        UpdatePlacement();
         // Remembered for the next session.
         Settings::Get().SetNumber("panel_open", visible ? 1.f : 0.f);
         MarkChanged();
     }
 
+    void SettingsPanel::UpdatePlacement() {
+        const HWND hwnd = m_hwnd;
+        if (!hwnd) {
+            return;
+        }
+        UINT flags = SWP_NOACTIVATE;
+        const DWORD style = (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE);
+        const DWORD wanted = m_docked ? k_dockedStyle : k_style;
+        if ((style & k_styleMask) != wanted) {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~k_styleMask) | wanted);
+            flags |= SWP_FRAMECHANGED;
+            // Undocked: back to its own placement.
+            m_placed = false;
+        }
+
+        bool show = m_visible;
+        bool move = false;
+        RECT rect{};
+        if (m_docked) {
+            show = show && GetDockedRect(rect);
+            move = true;
+        } else if (show && !m_placed) {
+            m_placed = true;
+            move = true;
+            if (!LoadPlacement(rect)) {
+                // Top left of the work area of the monitor with the cursor (the viewer, usually).
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                MONITORINFO monitorInfo{sizeof(monitorInfo)};
+                GetMonitorInfo(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitorInfo);
+                const float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(
+                    MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY));
+                const LONG width = (LONG)(k_defaultWidth * scale);
+                // 16 px margin above and below.
+                const LONG height = std::min((LONG)(k_defaultHeight * scale),
+                                             monitorInfo.rcWork.bottom - monitorInfo.rcWork.top - 32);
+                rect = {monitorInfo.rcWork.left + 16,
+                        monitorInfo.rcWork.top + 16,
+                        monitorInfo.rcWork.left + 16 + width,
+                        monitorInfo.rcWork.top + 16 + height};
+                // A couple of frames lets ImGui settle the layout first.
+                m_fitFrames = 2;
+            }
+        }
+
+        if (!show) {
+            if (IsWindowVisible(hwnd)) {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+            if (flags & SWP_FRAMECHANGED) {
+                SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+            }
+            return;
+        }
+        // To the top of the always-on-top windows: above the viewer, which a maximize brings to the top.
+        if (!move) {
+            flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+        SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, flags);
+        if (!IsWindowVisible(hwnd)) {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    // Over the right edge of the viewer's client area (physical pixels: both windows are per-monitor DPI aware).
+    bool SettingsPanel::GetDockedRect(RECT& rect) const {
+        const HWND viewer = m_viewer;
+        RECT client{};
+        POINT origin{};
+        if (!viewer || !IsWindowVisible(viewer) || IsIconic(viewer) || !GetClientRect(viewer, &client) ||
+            client.right < 1 || client.bottom < 1 || !ClientToScreen(viewer, &origin)) {
+            return false;
+        }
+        const float scale = std::max(1u, GetDpiForWindow(viewer)) / 96.f;
+        const LONG width = std::min(client.right, (LONG)((m_collapsed ? k_tabWidth : k_dockedWidth) * scale));
+        const LONG height = m_collapsed ? std::min(client.bottom, (LONG)(k_tabHeight * scale)) : client.bottom;
+        rect = {origin.x + client.right - width, origin.y, origin.x + client.right, origin.y + height};
+        return true;
+    }
+
+    void SettingsPanel::SetDocked(bool docked) {
+        if (docked == m_docked) {
+            return;
+        }
+        m_docked = docked;
+        m_collapsed = false;
+        Settings::Get().SetNumber("panel_docked", docked ? 1.f : 0.f);
+        Settings::Get().SetNumber("panel_collapsed", 0.f);
+        MarkChanged();
+        m_placementDue = true;
+        Log("Settings panel %s\n", docked ? "docked in the viewer" : "floating");
+    }
+
+    void SettingsPanel::SetCollapsed(bool collapsed) {
+        if (collapsed == m_collapsed) {
+            return;
+        }
+        m_collapsed = collapsed;
+        Settings::Get().SetNumber("panel_collapsed", collapsed ? 1.f : 0.f);
+        MarkChanged();
+        m_placementDue = true;
+    }
+
     void SettingsPanel::SavePlacement() {
         const HWND hwnd = m_hwnd;
         RECT rect{};
-        if (!hwnd || !GetWindowRect(hwnd, &rect)) {
+        if (!hwnd || m_docked || !GetWindowRect(hwnd, &rect)) {
             return;
         }
         auto& settings = Settings::Get();
@@ -413,15 +509,43 @@ namespace phantomhmd {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
-        ImGui::Begin("Settings",
-                     nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                         ImGuiWindowFlags_NoBringToFrontOnFocus);
+        // A scroll bar when the contents don't fit (a docked panel is as tall as the viewer).
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
+                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+        if (m_docked && m_collapsed) {
+            // The tab: one button that expands the panel.
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * m_dpiScale, 2.f * m_dpiScale));
+            ImGui::Begin("Settings", nullptr, flags | ImGuiWindowFlags_NoScrollbar);
+            ImGui::PopStyleVar();
+            if (ImGui::Button("<##expand", ImGui::GetContentRegionAvail())) {
+                SetCollapsed(false);
+            }
+            ImGui::SetItemTooltip("PhantomHMD settings");
+            ImGui::End();
+            return;
+        }
+
+        ImGui::Begin("Settings", nullptr, flags);
 
         ImGui::TextUnformatted(m_host.applicationName.c_str());
         if (m_host.describeSession) {
             ImGui::SameLine();
             ImGui::TextDisabled("%s", m_host.describeSession().c_str());
+        }
+        bool docked = m_docked;
+        if (ImGui::Checkbox("Dock in the viewer", &docked)) {
+            SetDocked(docked);
+        }
+        HelpMarker("Shows the panel inside the viewer, along its right edge, instead of in its own window: it moves, "
+                   "resizes and minimizes with the viewer, and stays visible when the viewer is maximized. It collapses "
+                   "to a small tab in the viewer's top right corner.");
+        if (m_docked) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Collapse >")) {
+                SetCollapsed(true);
+            }
         }
         ImGui::Spacing();
 
@@ -454,7 +578,7 @@ namespace phantomhmd {
             ShellExecuteW(nullptr, L"open", Settings::Get().GetFolder().c_str(), nullptr, nullptr, SW_SHOWNOACTIVATE);
         }
 
-        if (m_fitFrames > 0 && --m_fitFrames == 0) {
+        if (m_fitFrames > 0 && --m_fitFrames == 0 && !m_docked) {
             FitHeightToContents(ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y);
         }
 
@@ -743,8 +867,8 @@ namespace phantomhmd {
         if (ImGui::Combo("Layout", &layout, layouts, (int)std::size(layouts))) {
             view.SetLayout((ViewerLayout)layout);
         }
-        HelpMarker(fmt::format("Which eyes the viewer shows, and how ({} cycles). The window keeps its width and "
-                               "changes its height to fit.",
+        HelpMarker(fmt::format("Which eyes the viewer shows, and how ({} cycles). They are fitted in the window, with "
+                               "black bars.",
                                DescribeHotkey(Hotkey::ViewerLayout))
                        .c_str());
         float zoom = view.GetZoom();
@@ -1043,6 +1167,11 @@ namespace phantomhmd {
             if (ImGui::GetCurrentContext()) {
                 ApplyDpi(HIWORD(wParam) / 96.f);
             }
+            if (m_docked) {
+                // Its place is the viewer's.
+                m_placementDue = true;
+                return 0;
+            }
             const RECT* suggested = reinterpret_cast<RECT*>(lParam);
             SetWindowPos(hwnd,
                          nullptr,
@@ -1058,7 +1187,15 @@ namespace phantomhmd {
             return 1;
 
         case WM_PANEL_TOGGLE:
-            SetVisible(!m_visible);
+            if (m_visible && m_docked && m_collapsed) {
+                SetCollapsed(false);
+            } else {
+                SetVisible(!m_visible);
+            }
+            return 0;
+
+        case WM_PANEL_VIEWER:
+            UpdatePlacement();
             return 0;
 
         case WM_CLOSE:
