@@ -79,7 +79,8 @@ $c = New-Object UiTestWin+RECT
 [UiTestWin]::GetClientRect($h, [ref]$c) | Out-Null
 $o = New-Object UiTestWin+POINT
 [UiTestWin]::ClientToScreen($h, [ref]$o) | Out-Null
-$pane = $c.R / 2
+# Side by side, letterboxed in the client area: square panes here (the default preset's FOV is square).
+$pane = [Math]::Floor([Math]::Min($c.R / 2, $c.B)); $x0 = [Math]::Floor(($c.R - 2 * $pane) / 2); $y0 = [Math]::Floor(($c.B - $pane) / 2)
 # SetCursorPos() from another process doesn't reach the low-level mouse hook, so moves are injected: absolute, over
 # the virtual desktop (0..65535).
 $vx = [UiTestWin]::GetSystemMetrics(76); $vy = [UiTestWin]::GetSystemMetrics(77)
@@ -90,7 +91,7 @@ function Move-To([int]$x, [int]$y) {
     [UiTestWin]::mouse_event(0x8001 -bor 0x4000, $nx, $ny, 0, [UIntPtr]::Zero)
 }
 function Move-ToPane([int]$eye, [double]$u, [double]$v) {
-    Move-To ($o.X + [int]($eye * $pane + $u * $pane)) ($o.Y + [int]($v * $c.B))
+    Move-To ($o.X + [int]($x0 + $eye * $pane + $u * $pane)) ($o.Y + [int]($y0 + $v * $pane))
 }
 function Click { [UiTestWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [UiTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 function Wheel { [UiTestWin]::mouse_event(0x800, 0, 0, 120, [UIntPtr]::Zero) }

@@ -37,6 +37,7 @@
 // - PhantomHMD's own threads read the real cursor (MarkOwnThread(), GetRealCursorPos()).
 // - Toggled with U while looking, from the viewer's window menu or in the settings panel. On by default; the state is
 //   saved (settings.json ui_mode, default 1) and a session starts with it.
+// - The cursor is mapped through the viewer's layout and zoom (viewer_layout.h).
 // - Not handled: the inset view and the magnifier (the mapping assumes the normal view), and games that read the
 //   mouse only through Raw Input or DirectInput (their own cursor moves by relative motion instead).
 
@@ -111,7 +112,7 @@ namespace phantomhmd {
 
         HWND FindGameWindow() const;
         // Viewer client point (physical pixels) -> UV on the UI layer. False when it misses.
-        bool MapToLayer(const UiTarget& target, float clientX, float clientY, float paneWidth, float paneHeight,
+        bool MapToLayer(const UiTarget& target, float clientX, float clientY, float clientWidth, float clientHeight,
                         float& u, float& v) const;
         void PostToGame(UINT message, WPARAM wParam, float u, float v, bool screenCoordinates);
         void EndOverride();

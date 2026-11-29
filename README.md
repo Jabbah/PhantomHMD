@@ -9,7 +9,7 @@ PhantomHMD is a fork of [mbucchia/VirtualDesktop-OpenXR](https://github.com/mbuc
 ## Features
 
 - Runs OpenXR apps (D3D11, D3D12, Vulkan, OpenGL) on an emulated headset, independent of Virtual Desktop and of any real headset.
-- A viewer window beside the game that never takes the focus from it, with the quad and cylinder UI layers.
+- A viewer window beside the game that never takes the focus from it, with the quad and cylinder UI layers. It shows both eyes side by side or stacked, or one eye, and zooms in.
 - Mouse and keyboard head control while the game keeps the focus.
 - UI mode: point and click at the game's VR menus in the viewer.
 - Varjo quad views: the inner views are composited into the viewer, with an outline.
@@ -79,15 +79,17 @@ Or set `XR_RUNTIME_JSON` to the full path of `phantomhmd-openxr.json` yourself, 
 
 ## Using it
 
-When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it as you like; its place is remembered. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
+When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
 
 **Looking around:** hold **Right Ctrl** or **Mouse Back** (the mouse's side button) and move the mouse to turn the head. While you hold it, the game doesn't see the mouse, and the letter keys below act on PhantomHMD instead of the game.
 
 **Eye gaze:** the cursor over an eye of the viewer is where the eyes look; the foveated inset follows it. Outside the viewer, and while looking around, the gaze stays where it was.
 
+**Layout and zoom:** **Y** while looking switches the viewer between both eyes side by side, both eyes stacked, the left eye and the right eye, fitted in the window as it is. **=** and **-** while looking (or the mouse wheel while looking) zoom in and out, up to 8×, and **0** resets. They are in the viewer's window menu and the panel too, and are remembered. See *Viewer layout and zoom* below.
+
 **Menus (UI mode):** the mouse over the viewer drives the game's VR menus: point at a menu in the viewer and click or scroll. It is on by default; **U** while looking (or the viewer's window menu, or the panel) turns it off and on, and the choice is remembered. See *UI mode* below.
 
-The viewer's title shows the frame rate and the gaze state. Its window menu (right-click its title bar) opens the settings panel, takes a capture and turns the performance HUD on or off. The log is `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
+The viewer's title shows the frame rate, the gaze state, and the layout and zoom when they aren't the default. Its window menu (right-click its title bar) opens the settings panel, takes a capture, turns the performance HUD and UI mode on or off, and sets the layout and zoom. The log is `%LOCALAPPDATA%\PhantomHMD\OpenXR.log`.
 
 ## Hotkeys
 
@@ -115,6 +117,9 @@ The game keeps the keyboard focus, so PhantomHMD reads these keys with low-level
 | While looking: **N** | Gaze noise: 0 → 0.5 → 1 → 2 → 4° |
 | While looking: **B** | Random gaze dropouts on/off |
 | While looking: **U** | UI mode on/off: the mouse over the viewer drives the game's menus (also the panel, and the viewer's window menu) |
+| While looking: **Y** | Viewer layout: both eyes side by side → stacked → left eye → right eye |
+| While looking: **=** / **-** / mouse wheel | Zoom the viewer in / out (2× every 4 steps, 1× to 8×) |
+| While looking: **0** | Reset the viewer's zoom to 1× |
 
 The look key and the any-time keys (Right Ctrl, the numpad keys and Mouse Back) never reach the game, or any other program, while a VR session runs on PhantomHMD. The while-looking keys only act while a look key is held, and reach the game normally the rest of the time.
 
@@ -141,6 +146,7 @@ Keys go by their place on the keyboard (scan codes), named as on a US keyboard: 
 | `key_inset_view`, `key_magnifier`, `key_gaze_reticle` | `I`, `M`, `V` | While looking |
 | `key_gaze_source`, `key_gaze_lost`, `key_gaze_hold`, `key_gaze_latency`, `key_gaze_noise`, `key_gaze_dropouts`, `key_gaze_restart` | `G`, `L`, `C`, `T`, `N`, `B`, `K` | While looking |
 | `key_ui_mode` | `U` | While looking |
+| `key_viewer_layout`, `key_zoom_in`, `key_zoom_out`, `key_zoom_reset` | `Y`, `Equals`, `Minus`, `0` | While looking |
 
 If two keys in `settings.json` are the same, the first in this table keeps it and the log says so. An unknown name keeps the default.
 
@@ -195,7 +201,9 @@ The images are copied on the GPU in the frame the capture is taken and written b
 
 **UI mode:** for games that draw their VR menus as a quad (or cylinder) layer showing the same UI as the game's desktop window. The game's largest quad or cylinder layer is taken to be its UI, with the window's client area mapped onto it edge to edge. With UI mode on, the cursor over an eye pane of the viewer is traced through that eye's view to the UI layer, and where it hits, the game is told its cursor is at the matching point of its window: its `GetCursorPos()` and `GetCursorInfo()` return that point, and mouse moves, clicks and the wheel are sent to its window there (the clicks don't reach the viewer). The game draws its own cursor on its UI, so it shows up under the pointer in the viewer, which shows a cross. Below or beside the UI, the game's cursor stays where it last was and clicks do nothing; outside the viewer, the mouse works as usual. The gaze keeps following the cursor. UI mode is on by default and remembered between sessions (`ui_mode` in `settings.json`, 1 or 0); the viewer's title shows when it is on and whether the cursor is on the UI. It assumes the normal inset view (not the magnifier).
 
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
+**Viewer layout and zoom:** the viewer shows both eyes side by side (the default), both eyes stacked (left above right), or one eye. The window can be any size and shape: at 1× the eye panes fill as much of it as they can at the eyes' own aspect ratio, centred, with black bars around them. Zoomed in, each eye's view is enlarged about its centre, and its pane grows into the black bars (up to its share of the window, or the edges of the eye's image), so a wide window shows a wider zoomed view: the mirror image is then drawn at a higher resolution (up to the eye's own, or the composited image's in a quad views session), so it stays sharp, and filtered into the window. Unlike the magnifier, which is a loupe at the cursor, zoom changes the whole pane, and everything that works from the viewer follows it: the gaze under the cursor, UI mode, the gaze reticle and the magnifier. Captures record the layout and zoom in `metadata.json`, and `viewer.png` is what the viewer showed.
+
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, viewer, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
 
 ## Settings
 
@@ -232,6 +240,9 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
 | `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
 | `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
+| `viewer_layout` | `both` | What the viewer shows: `both` (side by side), `stacked`, `left` or `right` |
+| `viewer_zoom` | 1 | The viewer's zoom, 1 to 8 |
+| `viewer_maximized` | 0 | The viewer is maximized (kept up to date; its normal place is still in `viewer_left` and so on) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets

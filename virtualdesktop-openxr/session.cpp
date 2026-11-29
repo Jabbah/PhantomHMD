@@ -179,6 +179,7 @@ namespace virtualdesktop_openxr {
             m_headInput.SetPanelToggleHandler([this] { m_settingsPanel.Toggle(); });
             detectApiLayers();
             phantomhmd::UiMode::Get().Start();
+            phantomhmd::ViewerView::Get().Load();
             m_lastLayerStructure.clear();
             m_layerStructureLogs = 0;
             m_frameStats.Reset();
