@@ -591,6 +591,26 @@ namespace virtualdesktop_openxr {
             lines.push_back({m_apiLayerWarning, error});
         }
 
+        // The app's window doesn't have the keyboard focus, so its keys (Escape...) don't reach it. Not while the
+        // settings panel has it (the user is typing there), nor for an app without a window.
+        if (phantomhmd::Settings::Get().GetNumber("viewer_focus_warning", 1.f) != 0.f &&
+            !phantomhmd::UiMode::AppHasFocus()) {
+            const HWND foreground = GetForegroundWindow();
+            wchar_t className[64]{};
+            if (foreground) {
+                GetClassNameW(foreground, className, (int)std::size(className));
+            }
+            const HWND app = wcscmp(className, L"PhantomHMDSettingsPanel") ? phantomhmd::UiMode::FindAppWindow() : nullptr;
+            if (app) {
+                const bool clickFocuses = phantomhmd::Settings::Get().GetNumber("viewer_focus_app", 1.f) != 0.f;
+                lines.push_back({IsIconic(app) ? "No keyboard focus: the game's window is minimized"
+                                 : clickFocuses
+                                     ? "No keyboard focus: keys don't reach the game. Click the viewer to give it the focus"
+                                     : "No keyboard focus: keys don't reach the game. Click its window to give it the focus",
+                                 warning});
+            }
+        }
+
         if (full) {
             const phantomhmd::FrameSummary s = m_frameStats.GetSummary();
             lines.push_back({fmt::format("{:.1f} fps, pacer {:.0f} Hz, {} missed in the last second ({} in all)",

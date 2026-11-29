@@ -1,18 +1,22 @@
 # Scripted check that PhantomHMD gives the app the keyboard focus: runs quadtest --ui on this repo's PhantomHMD build
 # with another window (a form this script shows) in the foreground, as a game started from a launcher can be.
 # Run 1: when the viewer opens, quadtest gets the foreground. Then the form takes it back and a click on the viewer
-# gives it to quadtest again. Run 2 (viewer_focus_app 0): the form keeps it. settings.json is restored afterwards. It
-# moves the mouse and clicks, so leave both alone while it runs.
-# Usage: Test-Focus.ps1 [-Runtime <manifest>]
-param([string]$Runtime = '')
+# gives it to quadtest again. Run 2 (viewer_focus_app 0): the form keeps it. Screenshots of the viewer while the form
+# has the focus (with the "No keyboard focus" warning) and after the click go to -OutDir. settings.json is restored
+# afterwards. It moves the mouse and clicks, so leave both alone while it runs.
+# Usage: Test-Focus.ps1 [-Runtime <manifest>] [-OutDir <folder>]
+param([string]$Runtime = '', [string]$OutDir = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Resolve-Path (Join-Path $here '..\..')
 if (-not $Runtime) { $Runtime = Join-Path $repo 'bin\x64\Release\phantomhmd-openxr.json' }
 $exe = Join-Path $here 'bin\quadtest.exe'
+if (-not $OutDir) { $OutDir = Join-Path $env:TEMP 'phantomhmd-focus' }
+New-Item -ItemType Directory -Force $OutDir | Out-Null
 $N = [NullString]::Value
 
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -21,6 +25,7 @@ public static class FocusTestWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
@@ -56,6 +61,12 @@ function Get-ForegroundName {
     $pid0 = 0; [FocusTestWin]::GetWindowThreadProcessId([FocusTestWin]::GetForegroundWindow(), [ref]$pid0) | Out-Null
     if ($pid0 -eq $PID) { 'the form' } else { (Get-Process -Id $pid0 -ErrorAction SilentlyContinue).ProcessName }
 }
+function Save-Shot([IntPtr]$h, [string]$name) {
+    $r = New-Object FocusTestWin+RECT; [FocusTestWin]::GetWindowRect($h, [ref]$r) | Out-Null
+    $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size); $g.Dispose()
+    $file = Join-Path $OutDir "$name.png"; $bmp.Save($file); $bmp.Dispose(); $file
+}
 function Wait-Viewer {
     for ($i = 0; $i -lt 300; $i++) {
         $h = [FocusTestWin]::FindWindow('PhantomHMDViewerWindow', $N)
@@ -64,7 +75,7 @@ function Wait-Viewer {
     }
     throw 'viewer window not found'
 }
-function Run-Once([string]$label, [bool]$clickToo) {
+function Run-Once([string]$label, [string]$shot, [bool]$clickToo) {
     $p = Start-Process $exe -ArgumentList @('--seconds', 14, '--ui', '--session-delay', 3) -PassThru
     # quadtest's window opens (and takes the foreground), then it waits 3 s before its first frame, which opens the viewer.
     for ($i = 0; $i -lt 300 -and [FocusTestWin]::FindWindow('QuadTestUiWindow', $N) -eq [IntPtr]::Zero; $i++) { Pump 10 }
@@ -76,12 +87,16 @@ function Run-Once([string]$label, [bool]$clickToo) {
     if ($clickToo) {
         Focus-Form
         "{0}: the form took it back: {1}" -f $label, (Get-ForegroundName)
+        Pump 1000
+        "{0}: screenshot without the focus: {1}" -f $label, (Save-Shot $h "$shot-nofocus")
         # A click near the top left of the client area (clear of a docked settings panel on the right).
         $c = New-Object FocusTestWin+RECT; [FocusTestWin]::GetClientRect($h, [ref]$c) | Out-Null
         $pt = New-Object FocusTestWin+POINT; $pt.X = [int]($c.R * 0.25); $pt.Y = [int]($c.B * 0.25)
         [FocusTestWin]::ClientToScreen($h, [ref]$pt) | Out-Null
         Move-To $pt.X $pt.Y; Pump 100; Click; Pump 500
         "{0}: after a click on the viewer, the foreground is {1}" -f $label, (Get-ForegroundName)
+        Pump 1000
+        "{0}: screenshot after the click: {1}" -f $label, (Save-Shot $h "$shot-clicked")
     }
     $p.WaitForExit(30000) | Out-Null
     Get-Content $runtimeLog | Where-Object { $_ -match 'keyboard focus' }
@@ -105,11 +120,11 @@ try {
     $settings.PSObject.Properties.Remove('viewer_focus_app')
     New-Item -ItemType Directory -Force (Split-Path $settingsFile) | Out-Null
     [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4))
-    Run-Once 'run 1 (default)' $true
+    Run-Once 'run 1 (default)' 'run1' $true
 
     $settings | Add-Member -NotePropertyName viewer_focus_app -NotePropertyValue 0 -Force
     [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4))
-    Run-Once 'run 2 (viewer_focus_app 0)' $true
+    Run-Once 'run 2 (viewer_focus_app 0)' 'run2' $true
 } finally {
     $form.Close()
     if ($null -ne $originalSettings) { [IO.File]::WriteAllText($settingsFile, $originalSettings) }
