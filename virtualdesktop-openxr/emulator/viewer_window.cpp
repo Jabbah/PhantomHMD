@@ -75,8 +75,10 @@ namespace virtualdesktop_openxr {
         constexpr UINT k_zoomResetCommand = 0x0220;
         // Frames in the HUD's graph.
         constexpr size_t k_hudGraphFrames = 240;
-        constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
-        constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        // A normal (not tool) window, for the maximize button; owned by a hidden window, which keeps it out of the
+        // taskbar and Alt+Tab.
+        constexpr DWORD k_viewerStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX;
+        constexpr DWORD k_viewerExStyle = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         constexpr UINT_PTR k_titleTimerId = 1;
         // Often enough for the gaze status in the title to follow the hotkeys.
         constexpr UINT k_titlePeriodMs = 250;
@@ -176,7 +178,8 @@ namespace virtualdesktop_openxr {
 
         void savePlacement(HWND hwnd) {
             RECT rect{};
-            if (!GetWindowRect(hwnd, &rect)) {
+            // Maximized or minimized: keep the saved normal placement (viewer_maximized says it is maximized).
+            if (IsZoomed(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, &rect)) {
                 return;
             }
             const char* names[] = {"viewer_left", "viewer_top", "viewer_right", "viewer_bottom"};
@@ -191,6 +194,28 @@ namespace virtualdesktop_openxr {
                 rect.top,
                 rect.right - rect.left,
                 rect.bottom - rect.top);
+        }
+
+        // Saved when it changes, restored at the next start.
+        bool g_maximized = false;
+        void saveMaximized(bool maximized) {
+            if (maximized == g_maximized) {
+                return;
+            }
+            g_maximized = maximized;
+            phantomhmd::Settings::Get().SetNumber("viewer_maximized", maximized ? 1.f : 0.f);
+            phantomhmd::Settings::Get().Save();
+            Log("Viewer %s\n", maximized ? "maximized" : "restored from maximized");
+        }
+
+        // Maximizing or restoring activates the window, which would take the keyboard from the app: give it back.
+        template <typename F>
+        void keepForeground(HWND hwnd, F&& f) {
+            const HWND previous = GetForegroundWindow();
+            f();
+            if (previous && previous != hwnd && GetForegroundWindow() == hwnd && IsWindow(previous)) {
+                SetForegroundWindow(previous);
+            }
         }
 
         void updateClientSize(HWND hwnd) {
@@ -269,6 +294,10 @@ namespace virtualdesktop_openxr {
             RegisterClassExW(&wndClassEx);
 
             const std::string title = RUNTIME_PRETTY_NAME " - " + m_applicationName;
+            // The hidden owner (see k_viewerStyle).
+            const HWND owner = CreateWindowExW(
+                0, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, wndClassEx.hInstance, nullptr);
+
             // Create hidden first, so the real frame size (which depends on DPI) can be measured before placing it.
             HWND hwnd = CreateWindowExW(k_viewerExStyle,
                                         k_viewerClassName,
@@ -278,7 +307,7 @@ namespace virtualdesktop_openxr {
                                         CW_USEDEFAULT,
                                         640,
                                         360,
-                                        nullptr,
+                                        owner,
                                         nullptr,
                                         wndClassEx.hInstance,
                                         nullptr);
@@ -341,6 +370,13 @@ namespace virtualdesktop_openxr {
 
             // Show without taking focus from the app.
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            g_maximized = false;
+            if (restored && phantomhmd::Settings::Get().GetNumber("viewer_maximized", 0.f) != 0.f) {
+                // On the monitor of its normal placement.
+                keepForeground(hwnd, [&] { ShowWindow(hwnd, SW_MAXIMIZE); });
+                g_maximized = true;
+                Log("Viewer window maximized (viewer_maximized)\n");
+            }
             SetTimer(hwnd, k_titleTimerId, k_titlePeriodMs, nullptr);
 
             MSG msg;
@@ -351,6 +387,9 @@ namespace virtualdesktop_openxr {
 
             m_emulatedGaze.SetViewerWindow(nullptr);
             phantomhmd::UiMode::Get().SetViewerWindow(nullptr);
+            if (owner) {
+                DestroyWindow(owner);
+            }
 
             // Free resources ASAP.
             {
@@ -883,6 +922,9 @@ namespace virtualdesktop_openxr {
 
         case WM_SIZE:
             updateClientSize(hwnd);
+            if (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED) {
+                saveMaximized(wParam == SIZE_MAXIMIZED);
+            }
             return 0;
 
         case WM_EXITSIZEMOVE:
@@ -936,6 +978,12 @@ namespace virtualdesktop_openxr {
         }
 
         case WM_SYSCOMMAND:
+            // The maximize button, a double click on the title bar, and restoring.
+            if ((wParam & 0xFFF0) == SC_MAXIMIZE || (wParam & 0xFFF0) == SC_RESTORE) {
+                LRESULT result = 0;
+                keepForeground(hwnd, [&] { result = DefWindowProc(hwnd, msg, wParam, lParam); });
+                return result;
+            }
             if ((wParam & 0xFFF0) == k_settingsPanelCommand) {
                 m_settingsPanel.Toggle();
                 return 0;

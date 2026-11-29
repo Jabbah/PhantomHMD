@@ -79,7 +79,7 @@ Or set `XR_RUNTIME_JSON` to the full path of `phantomhmd-openxr.json` yourself, 
 
 ## Using it
 
-When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars); its place is remembered. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
+When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
 
 **Looking around:** hold **Right Ctrl** or **Mouse Back** (the mouse's side button) and move the mouse to turn the head. While you hold it, the game doesn't see the mouse, and the letter keys below act on PhantomHMD instead of the game.
 
@@ -242,6 +242,7 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
 | `viewer_layout` | `both` | What the viewer shows: `both` (side by side), `stacked`, `left` or `right` |
 | `viewer_zoom` | 1 | The viewer's zoom, 1 to 8 |
+| `viewer_maximized` | 0 | The viewer is maximized (kept up to date; its normal place is still in `viewer_left` and so on) |
 | `viewer_left/top/right/bottom`, `panel_left/top/right/bottom` | | Viewer and panel placement in physical pixels; delete them to get the default again |
 
 ### Headset presets
