@@ -79,7 +79,7 @@ Or set `XR_RUNTIME_JSON` to the full path of `phantomhmd-openxr.json` yourself, 
 
 ## Using it
 
-When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
+When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. When it opens, the game gets the keyboard focus if it doesn't have it (a game started from Steam sometimes doesn't, so Escape and the other keys wouldn't reach it), and so does a click on the viewer. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
 
 **Looking around:** hold **Right Ctrl** or **Mouse Back** (the mouse's side button) and move the mouse to turn the head. While you hold it, the game doesn't see the mouse, and the letter keys below act on PhantomHMD instead of the game.
 
@@ -203,7 +203,7 @@ The images are copied on the GPU in the frame the capture is taken and written b
 
 **Viewer layout and zoom:** the viewer shows both eyes side by side (the default), both eyes stacked (left above right), or one eye. The window can be any size and shape: at 1× the eye panes fill as much of it as they can at the eyes' own aspect ratio, centred, with black bars around them. Zoomed in, each eye's view is enlarged about its centre, and its pane grows into the black bars (up to its share of the window, or the edges of the eye's image), so a wide window shows a wider zoomed view: the mirror image is then drawn at a higher resolution (up to the eye's own, or the composited image's in a quad views session), so it stays sharp, and filtered into the window. Unlike the magnifier, which is a loupe at the cursor, zoom changes the whole pane, and everything that works from the viewer follows it: the gaze under the cursor, UI mode, the gaze reticle and the magnifier. Captures record the layout and zoom in `metadata.json`, and `viewer.png` is what the viewer showed.
 
-**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It shows the headset preset, eye tracking, head, viewer, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
+**Settings panel:** a separate always-on-top window that never takes the focus from the game, so it is mouse-only (no typing into fields). It stays above the viewer, also when the viewer is maximized. With *Dock in the viewer* (at its top), it sits inside the viewer along its right edge instead, moving, resizing and minimizing with it; *Collapse >* shrinks it to a small tab in the viewer's top right corner, and a click on the tab (or P) brings it back. It shows the headset preset, eye tracking, head, viewer, inspection, performance and capture settings, and the hotkeys. Changes made in the panel and with the hotkeys apply at once and are saved, except the preset, which applies the next time the app starts VR. Whether the panel is open is remembered for the next time.
 
 ## Settings
 
@@ -239,6 +239,9 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `capture_folder` | `Pictures\PhantomHMD` | Where captures go |
 | `frame_timing_seconds` | 10 | Seconds of frame timings in a capture's `frametiming.csv` (1 to 60) |
 | `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
+| `panel_docked` | 0 | The settings panel is docked in the viewer (*Dock in the viewer*) |
+| `panel_collapsed` | 0 | The docked panel is collapsed to a tab (kept up to date) |
+| `viewer_focus_app` | 1 | Give the game the keyboard focus when the viewer opens and when the viewer is clicked; 0 leaves the focus alone |
 | `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
 | `viewer_layout` | `both` | What the viewer shows: `both` (side by side), `stacked`, `left` or `right` |
 | `viewer_zoom` | 1 | The viewer's zoom, 1 to 8 |

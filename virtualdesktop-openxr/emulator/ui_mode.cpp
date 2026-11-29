@@ -313,10 +313,52 @@ namespace phantomhmd {
         m_overUi = false;
     }
 
-    HWND UiMode::FindGameWindow() const {
+    HWND UiMode::FindAppWindow() {
         FindWindowState state{GetCurrentProcessId(), GetForegroundWindow(), nullptr, 0};
         EnumWindows(FindGameWindowProc, reinterpret_cast<LPARAM>(&state));
         return state.best;
+    }
+
+    bool UiMode::AppHasFocus() {
+        const HWND foreground = GetForegroundWindow();
+        DWORD processId = 0;
+        if (!foreground || !GetWindowThreadProcessId(foreground, &processId) || processId != GetCurrentProcessId()) {
+            return false;
+        }
+        char className[64]{};
+        GetClassNameA(foreground, className, (int)std::size(className));
+        return _strnicmp(className, "PhantomHMD", 10) != 0;
+    }
+
+    bool UiMode::FocusApp() {
+        if (AppHasFocus()) {
+            return true;
+        }
+        const HWND app = FindAppWindow();
+        if (!app || IsIconic(app)) {
+            return false;
+        }
+        if (SetForegroundWindow(app) && GetForegroundWindow() == app) {
+            return true;
+        }
+        // Refused: Windows only lets the process with the latest input take the foreground. An input event of our own
+        // (a mouse move by 0, which nothing reacts to) makes it ours.
+        INPUT input{};
+        input.type = INPUT_MOUSE;
+        input.mi.dwFlags = MOUSEEVENTF_MOVE;
+        SendInput(1, &input, sizeof(input));
+        SetForegroundWindow(app);
+        if (GetForegroundWindow() == app) {
+            return true;
+        }
+        // F24, which no keyboard has, as a last resort (some systems ignore the mouse move).
+        INPUT keys[2]{};
+        keys[0].type = keys[1].type = INPUT_KEYBOARD;
+        keys[0].ki.wVk = keys[1].ki.wVk = VK_F24;
+        keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(2, keys, sizeof(INPUT));
+        SetForegroundWindow(app);
+        return GetForegroundWindow() == app;
     }
 
     bool UiMode::MapToLayer(const UiTarget& target,
@@ -470,7 +512,7 @@ namespace phantomhmd {
         {
             std::unique_lock lock(m_mutex);
             if (!m_overriding || !m_gameWindow || !IsWindow(m_gameWindow)) {
-                m_gameWindow = FindGameWindow();
+                m_gameWindow = FindAppWindow();
             }
             if (!m_gameWindow) {
                 m_overriding = false;
@@ -514,6 +556,8 @@ namespace phantomhmd {
                 wParam = MAKEWPARAM(flags, button == 3 ? XBUTTON1 : XBUTTON2);
             }
             PostToGame(k_down[button], wParam, u, v, false);
+            // The viewer never sees this click: it gives the app the keyboard too (not here: the hook must be quick).
+            PostMessage(viewer, k_viewerClickedMessage, 0, 0);
             return true;
         }
 
