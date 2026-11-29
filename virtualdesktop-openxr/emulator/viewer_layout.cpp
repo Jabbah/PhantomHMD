@@ -67,19 +67,6 @@ namespace phantomhmd {
         }
         zoom = std::max(zoom, 1.f);
 
-        const auto setView = [&](ViewerPane& pane) {
-            const XrFovf& f = fov[pane.eye];
-            const float left = std::tan(f.angleLeft), right = std::tan(f.angleRight);
-            const float up = std::tan(f.angleUp), down = std::tan(f.angleDown);
-            // The central 1/zoom of the eye's image, about its centre.
-            const float centreX = (left + right) / 2, centreY = (up + down) / 2;
-            const float halfX = (right - left) / (2 * zoom), halfY = (up - down) / (2 * zoom);
-            pane.left = centreX - halfX;
-            pane.right = centreX + halfX;
-            pane.down = centreY - halfY;
-            pane.up = centreY + halfY;
-        };
-
         // The panes fill the largest box of the layout's aspect ratio that fits in the client area, centred (black
         // bars around it). One eye's aspect ratio is its FOV's, as the image is linear in tangent space.
         const XrFovf& f0 = fov[layout == ViewerLayout::RightEye ? 1 : 0];
@@ -120,8 +107,42 @@ namespace phantomhmd {
             result.panes[0] = {layout == ViewerLayout::LeftEye ? 0u : 1u, x0, y0, paneWidth, paneHeight};
             break;
         }
+        // Each pane's cell: the part of the client area it may grow into when zoomed in (split between the panes).
+        const auto getCell = [&](uint32_t i, float& cellX0, float& cellY0, float& cellX1, float& cellY1) {
+            cellX0 = 0, cellY0 = 0, cellX1 = clientWidth, cellY1 = clientHeight;
+            if (layout == ViewerLayout::SideBySide) {
+                (i == 0 ? cellX1 : cellX0) = x0 + paneWidth;
+            } else if (layout == ViewerLayout::Stacked) {
+                (i == 0 ? cellY1 : cellY0) = y0 + paneHeight;
+            }
+        };
+
         for (uint32_t i = 0; i < result.count; i++) {
-            setView(result.panes[i]);
+            ViewerPane& pane = result.panes[i];
+            const XrFovf& f = fov[pane.eye];
+            const float left = std::tan(f.angleLeft), right = std::tan(f.angleRight);
+            const float up = std::tan(f.angleUp), down = std::tan(f.angleDown);
+            // Zoomed in, the eye's whole image is zoom times the 1x pane, about the same centre (the eye's image
+            // centre stays where it was). The pane is the part of it inside its cell: at 1x the 1x pane itself;
+            // zoomed in, it grows into the black bars, up to the cell or the image's edges.
+            const float centreX = pane.x + pane.width / 2, centreY = pane.y + pane.height / 2;
+            const float imageWidth = pane.width * zoom, imageHeight = pane.height * zoom;
+            float cellX0, cellY0, cellX1, cellY1;
+            getCell(i, cellX0, cellY0, cellX1, cellY1);
+            const float px0 = std::max(cellX0, std::ceil(centreX - imageWidth / 2 - 0.001f));
+            const float py0 = std::max(cellY0, std::ceil(centreY - imageHeight / 2 - 0.001f));
+            const float px1 = std::max(px0 + 1, std::min(cellX1, std::floor(centreX + imageWidth / 2 + 0.001f)));
+            const float py1 = std::max(py0 + 1, std::min(cellY1, std::floor(centreY + imageHeight / 2 + 0.001f)));
+            // Pixel -> tangent, linear: the image's left edge is at centreX - imageWidth / 2.
+            const float imageX0 = centreX - imageWidth / 2, imageY0 = centreY - imageHeight / 2;
+            pane.x = px0;
+            pane.y = py0;
+            pane.width = px1 - px0;
+            pane.height = py1 - py0;
+            pane.left = left + (px0 - imageX0) / imageWidth * (right - left);
+            pane.right = left + (px1 - imageX0) / imageWidth * (right - left);
+            pane.up = up - (py0 - imageY0) / imageHeight * (up - down);
+            pane.down = up - (py1 - imageY0) / imageHeight * (up - down);
         }
         return result;
     }

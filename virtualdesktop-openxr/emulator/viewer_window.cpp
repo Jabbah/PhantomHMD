@@ -493,8 +493,8 @@ namespace virtualdesktop_openxr {
         }
     }
 
-    // Each eye's image is drawn at its pane's size times the zoom, so there is a mirror pixel per viewer pixel (at 1x
-    // exactly); but no larger than the eye's own image (the composited image in a quad views session) unless that is
+    // Each eye's whole image is drawn at the scale its pane shows it (the 1x pane's size times the zoom), so there is a
+    // mirror pixel per viewer pixel (at 1x exactly); but no larger than the eye's own image (the composited image in a quad views session) unless that is
     // smaller than the pane.
     void OpenXrRuntime::getViewerMirrorSize(UINT width, UINT height, UINT& mirrorWidth, UINT& mirrorHeight) const {
         const phantomhmd::ViewerView& view = phantomhmd::ViewerView::Get();
@@ -508,8 +508,10 @@ namespace virtualdesktop_openxr {
             return;
         }
         const phantomhmd::ViewerPane& pane = panes.panes[0];
-        float eyeWidth = pane.width * zoom;
-        float eyeHeight = pane.height * zoom;
+        // The eye's whole image at the pane's scale (the pane may show only part of it, and not in its aspect ratio).
+        const XrFovf& fov = m_cachedEyeFov[pane.eye];
+        float eyeWidth = pane.width * (tan(fov.angleRight) - tan(fov.angleLeft)) / std::max(1e-6f, pane.right - pane.left);
+        float eyeHeight = pane.height * (tan(fov.angleUp) - tan(fov.angleDown)) / std::max(1e-6f, pane.up - pane.down);
         float sourceWidth = (float)m_cachedEyeInfo[xr::StereoView::Left].DistortedViewport.Size.w;
         for (const auto& info : m_quadInspectInfo) {
             if (m_isQuadSession && info.valid) {

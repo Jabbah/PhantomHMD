@@ -27,7 +27,8 @@
 // - Layouts: both eyes side by side (the default), stacked (left above right), the left eye only, the right eye only.
 //   The viewer window can be any size: the panes fill the largest box of the layout's aspect ratio that fits in it,
 //   centred, with black bars around it.
-// - Zoom (1x to 8x): each pane (which keeps its place and size) shows the central 1/zoom of its eye's image (in tangent space, about the image's
+// - Zoom (1x to 8x): each pane grows into the black bars (up to its share of the window, or the eye image's edges),
+//   about the same centre, and shows its eye's image zoom times larger (linear in tangent space, about the image's
 //   centre), drawn from a mirror image rendered larger so it stays sharp.
 // - ViewerPanes is the one mapping between viewer pixels and each eye's view: the viewer's drawing, the emulated gaze,
 //   UI mode and the viewer overlays all use it, so they line up with what is shown.

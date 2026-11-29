@@ -9,7 +9,7 @@
 # Usage: Test-ViewerLayout.ps1 [-Cases 'both-1','stacked-2-wide'] [-Runtime <manifest>]
 # The cursor is moved and keys are pressed by this script: don't touch the mouse or keyboard while it runs.
 param([string[]]$Cases = @('both-1', 'stacked-1', 'left-1', 'right-1', 'both-2', 'stacked-2', 'left-4',
-                          'both-1-tall', 'left-2-wide', 'stacked-1-wide', 'live'),
+                          'both-1-tall', 'left-2-wide', 'stacked-1-wide', 'stacked-2-wide', 'both-2-tall', 'live'),
       [string]$Runtime = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -67,8 +67,10 @@ function Move-To([int]$x, [int]$y) {
 # The default preset: FOV +-57.5 deg both ways, IPD 63 mm, head at the origin. quadtest --ui: a 960x540 window
 # mirrored as a 1.0 x 0.5625 m quad 1 m ahead.
 $T = [Math]::Tan(57.5 * [Math]::PI / 180)
-# The panes as viewer_layout.cpp lays them out: one eye's aspect ratio is its FOV's (1 here).
-function Get-Panes([string]$layout, [double]$w, [double]$h) {
+# The panes as viewer_layout.cpp lays them out: one eye's aspect ratio is its FOV's (1 here). Zoomed in, each pane
+# grows about its 1x centre into its cell (its share of the client area), up to the eye image's edges; l/r/t/b are the
+# tangents it shows.
+function Get-Panes([string]$layout, [double]$w, [double]$h, [double]$zoom) {
     $sx = if ($layout -eq 'both') { 2 } else { 1 }
     $sy = if ($layout -eq 'stacked') { 2 } else { 1 }
     $aspect = $sx / $sy
@@ -76,17 +78,29 @@ function Get-Panes([string]$layout, [double]$w, [double]$h) {
     if ($bh -gt $h) { $bh = $h; $bw = $h * $aspect }
     $pw = [Math]::Floor($bw / $sx + 0.001); $ph = [Math]::Floor($bh / $sy + 0.001)
     $x0 = [Math]::Floor(($w - $pw * $sx) / 2); $y0 = [Math]::Floor(($h - $ph * $sy) / 2)
-    switch ($layout) {
-        'both'    { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}, @{eye = 1; x = $x0 + $pw; y = $y0; w = $pw; h = $ph}) }
-        'stacked' { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}, @{eye = 1; x = $x0; y = $y0 + $ph; w = $pw; h = $ph}) }
-        'left'    { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}) }
-        'right'   { @(@{eye = 1; x = $x0; y = $y0; w = $pw; h = $ph}) }
+    $panes = switch ($layout) {
+        'both'    { @(@{eye = 0; x = $x0; y = $y0; cx0 = 0; cy0 = 0; cx1 = $x0 + $pw; cy1 = $h},
+                      @{eye = 1; x = $x0 + $pw; y = $y0; cx0 = $x0 + $pw; cy0 = 0; cx1 = $w; cy1 = $h}) }
+        'stacked' { @(@{eye = 0; x = $x0; y = $y0; cx0 = 0; cy0 = 0; cx1 = $w; cy1 = $y0 + $ph},
+                      @{eye = 1; x = $x0; y = $y0 + $ph; cx0 = 0; cy0 = $y0 + $ph; cx1 = $w; cy1 = $h}) }
+        'left'    { @(@{eye = 0; x = $x0; y = $y0; cx0 = 0; cy0 = 0; cx1 = $w; cy1 = $h}) }
+        'right'   { @(@{eye = 1; x = $x0; y = $y0; cx0 = 0; cy0 = 0; cx1 = $w; cy1 = $h}) }
     }
+    foreach ($p in $panes) {
+        $cx = $p.x + $pw / 2; $cy = $p.y + $ph / 2; $iw = $pw * $zoom; $ih = $ph * $zoom
+        $ix0 = $cx - $iw / 2; $iy0 = $cy - $ih / 2
+        $px0 = [Math]::Max($p.cx0, [Math]::Ceiling($ix0 - 0.001)); $py0 = [Math]::Max($p.cy0, [Math]::Ceiling($iy0 - 0.001))
+        $px1 = [Math]::Min($p.cx1, [Math]::Floor($cx + $iw / 2 + 0.001)); $py1 = [Math]::Min($p.cy1, [Math]::Floor($cy + $ih / 2 + 0.001))
+        $p.x = $px0; $p.y = $py0; $p.w = $px1 - $px0; $p.h = $py1 - $py0
+        $p.l = -$T + ($px0 - $ix0) / $iw * 2 * $T; $p.r = -$T + ($px1 - $ix0) / $iw * 2 * $T
+        $p.t = $T - ($py0 - $iy0) / $ih * 2 * $T; $p.b = $T - ($py1 - $iy0) / $ih * 2 * $T
+    }
+    $panes
 }
 # What pointing at (u, v) of a pane should give: the UI window pixel and the gaze (degrees).
-function Get-Expected($pane, [double]$u, [double]$v, [double]$zoom) {
-    $tx = (2 * $u - 1) * $T / $zoom
-    $ty = (1 - 2 * $v) * $T / $zoom
+function Get-Expected($pane, [double]$u, [double]$v) {
+    $tx = $pane.l + $u * ($pane.r - $pane.l)
+    $ty = $pane.t + $v * ($pane.b - $pane.t)
     $eyeX = if ($pane.eye -eq 0) { -0.0315 } else { 0.0315 }
     $ux = ($eyeX + $tx + 0.5) * 960
     $uy = (0.28125 - $ty) / 0.5625 * 540
@@ -135,7 +149,7 @@ foreach ($case in $Cases) {
     [LayoutTestWin]::GetClientRect($h, [ref]$c) | Out-Null
     $o = New-Object LayoutTestWin+POINT
     [LayoutTestWin]::ClientToScreen($h, [ref]$o) | Out-Null
-    $panes = Get-Panes $layout $c.R $c.B
+    $panes = Get-Panes $layout $c.R $c.B $zoom
     "=== $case : client $($c.R)x$($c.B), panes " + (($panes | ForEach-Object { "$($_.w)x$($_.h) at $($_.x),$($_.y)" }) -join ', ')
 
     $expected = @()
@@ -143,7 +157,7 @@ foreach ($case in $Cases) {
         foreach ($uv in @(@(0.6, 0.55), @(0.4, 0.45))) {
             $x = $o.X + [int]($pane.x + $uv[0] * $pane.w); $y = $o.Y + [int]($pane.y + $uv[1] * $pane.h)
             Move-To $x ($y + 2); Start-Sleep -Milliseconds 50; Move-To $x $y
-            $expected += "eye $($pane.eye) pane u=$($uv[0]) v=$($uv[1]): expect " + (Get-Expected $pane $uv[0] $uv[1] $zoom)
+            $expected += "eye $($pane.eye) pane u=$($uv[0]) v=$($uv[1]): expect " + (Get-Expected $pane $uv[0] $uv[1])
             Start-Sleep -Milliseconds 1300
         }
     }
