@@ -79,7 +79,7 @@ Or set `XR_RUNTIME_JSON` to the full path of `phantomhmd-openxr.json` yourself, 
 
 ## Using it
 
-When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. When it opens, the game gets the keyboard focus if it doesn't have it (a game started from Steam sometimes doesn't, so Escape and the other keys wouldn't reach it), and so does a click on the viewer. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
+When the game starts VR, the **viewer** opens: each eye's view side by side, in a window that stays on top and never takes the focus, so the game keeps the keyboard and mouse. Move and resize it to any shape you like (the eyes are fitted in it, with black bars), or maximize it; its place is remembered. It has no taskbar button. When it opens, the game gets the keyboard focus if it doesn't have it (a game started from Steam sometimes doesn't, so Escape and the other keys wouldn't reach it), and so does a click on the viewer (or moving it). While the game doesn't have the keyboard focus, the viewer shows a warning in its top left corner. The **settings panel** opens too (the first time, and after that if it was open when the game last closed VR). It is mouse-only: click and drag, there is no typing.
 
 **Looking around:** hold **Right Ctrl** or **Mouse Back** (the mouse's side button) and move the mouse to turn the head. While you hold it, the game doesn't see the mouse, and the letter keys below act on PhantomHMD instead of the game.
 
@@ -241,7 +241,8 @@ Settings are kept in `%LOCALAPPDATA%\PhantomHMD\settings.json`, a flat JSON obje
 | `panel_open` | 1 | Whether the settings panel opens when a session starts (kept up to date when it is opened or closed) |
 | `panel_docked` | 0 | The settings panel is docked in the viewer (*Dock in the viewer*) |
 | `panel_collapsed` | 0 | The docked panel is collapsed to a tab (kept up to date) |
-| `viewer_focus_app` | 1 | Give the game the keyboard focus when the viewer opens and when the viewer is clicked; 0 leaves the focus alone |
+| `viewer_focus_app` | 1 | Give the game the keyboard focus when the viewer opens and when the viewer is clicked or moved; 0 leaves the focus alone |
+| `viewer_focus_warning` | 1 | Show a warning in the viewer while the game doesn't have the keyboard focus; 0 hides it |
 | `ui_mode` | 1 | UI mode: the mouse over the viewer drives the game's menus (kept up to date when it is turned on or off) |
 | `viewer_layout` | `both` | What the viewer shows: `both` (side by side), `stacked`, `left` or `right` |
 | `viewer_zoom` | 1 | The viewer's zoom, 1 to 8 |

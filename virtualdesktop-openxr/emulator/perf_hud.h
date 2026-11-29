@@ -27,8 +27,8 @@
 //
 // The viewer's window thread draws it with GDI into a bitmap a few times a second (from frame_stats.h and the
 // session state); the frame thread uploads the bitmap when it changed and blends it over the viewer image with the
-// other viewer overlays (viewer_window.cpp). The warnings (API layers that intercept quad views, missed frames)
-// show while the HUD is off too.
+// other viewer overlays (viewer_window.cpp). The warnings (API layers that intercept quad views, missed frames,
+// the game without the keyboard focus) show while the HUD is off too.
 
 #ifdef PHANTOM_HMD
 

@@ -32,7 +32,8 @@
 //   settings.json and reused.
 // - Its window menu (right-click the title bar) opens the settings panel, which can also be docked in the viewer.
 // - The app gets the keyboard focus when the viewer opens (a game started from a launcher may not have it), and when
-//   the viewer is clicked (viewer_focus_app, default 1), so its keys work without clicking its own window first.
+//   the viewer is clicked or moved (viewer_focus_app, default 1), so its keys work without clicking its own window
+//   first. While it doesn't have it, a warning says so (viewer_focus_warning, default 1).
 // - The window thread is per-monitor DPI aware, so the image is not scaled by DWM on a high-DPI desktop.
 // - The window thread only pumps messages. Rendering and Present() happen on the app's frame thread, right after
 //   ovr_EndFrame(), using a flip-model swapchain that never blocks the app.
@@ -982,7 +983,9 @@ namespace virtualdesktop_openxr {
             return 0;
 
         case WM_EXITSIZEMOVE:
+            // Moving or resizing the viewer (or a click on its caption) counts as a click on it.
             savePlacement(hwnd);
+            focusAppOnClick();
             return 0;
 
         case WM_WINDOWPOSCHANGED: {
