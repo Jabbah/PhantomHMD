@@ -87,12 +87,12 @@ namespace virtualdesktop_openxr {
         std::atomic<LONG> g_clientHeight{0};
         // Written by the frame thread, read by the window thread for the title.
         std::atomic<uint32_t> g_fps{0};
-        // Width / height of one eye's image.
+        // Width / height of one eye's view (for the default placement).
         std::atomic<float> g_eyeAspect{1.f};
         // The window menu's layout submenu (window thread).
         HMENU g_layoutMenu = nullptr;
 
-        // Width / height of the client area for the current layout.
+        // Width / height of the eye panes for the current layout (the client area can have any other shape).
         float getAspect() {
             return phantomhmd::GetViewerAspect(phantomhmd::ViewerView::Get().GetLayout(), g_eyeAspect);
         }
@@ -193,75 +193,11 @@ namespace virtualdesktop_openxr {
                 rect.bottom - rect.top);
         }
 
-        // Keep the client area at the layout's aspect ratio while the user drags an edge or a corner.
-        void constrainSizing(HWND hwnd, WPARAM edge, RECT* rect) {
-            const SIZE frame = getFrameSize(hwnd);
-            const float aspect = getAspect();
-            LONG clientWidth = (rect->right - rect->left) - frame.cx;
-            LONG clientHeight = (rect->bottom - rect->top) - frame.cy;
-
-            if (edge == WMSZ_TOP || edge == WMSZ_BOTTOM) {
-                clientHeight = std::max(clientHeight, k_minClientHeight);
-                clientWidth = (LONG)(clientHeight * aspect);
-                rect->right = rect->left + clientWidth + frame.cx;
-            } else {
-                clientWidth = std::max(clientWidth, (LONG)(k_minClientHeight * aspect));
-                clientHeight = (LONG)(clientWidth / aspect);
-                if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT) {
-                    rect->left = rect->right - (clientWidth + frame.cx);
-                } else {
-                    rect->right = rect->left + clientWidth + frame.cx;
-                }
-                if (edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT) {
-                    rect->top = rect->bottom - (clientHeight + frame.cy);
-                } else {
-                    rect->bottom = rect->top + clientHeight + frame.cy;
-                }
-            }
-        }
-
         void updateClientSize(HWND hwnd) {
             RECT client{};
             GetClientRect(hwnd, &client);
             g_clientWidth = client.right;
             g_clientHeight = client.bottom;
-        }
-
-        // Keep the window's width and top left, refit the height to the layout's aspect ratio, and keep it within the
-        // monitor's work area (shrinking it, then moving it up, if needed).
-        void fitHeightToLayout(HWND hwnd, RECT& rect) {
-            constrainSizing(hwnd, WMSZ_RIGHT, &rect);
-            MONITORINFO monitorInfo{sizeof(monitorInfo)};
-            if (GetMonitorInfo(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitorInfo)) {
-                const RECT work = monitorInfo.rcWork;
-                if (rect.bottom - rect.top > work.bottom - work.top) {
-                    const SIZE frame = getFrameSize(hwnd);
-                    const LONG clientHeight = std::max(k_minClientHeight, (work.bottom - work.top) - frame.cy);
-                    rect.bottom = rect.top + clientHeight + frame.cy;
-                    constrainSizing(hwnd, WMSZ_BOTTOM, &rect);
-                }
-                if (rect.bottom > work.bottom) {
-                    OffsetRect(&rect, 0, std::max(work.top - rect.top, work.bottom - rect.bottom));
-                }
-            }
-        }
-
-        // After a layout change.
-        void refitToLayout(HWND hwnd) {
-            RECT rect{};
-            if (!GetWindowRect(hwnd, &rect)) {
-                return;
-            }
-            fitHeightToLayout(hwnd, rect);
-            SetWindowPos(hwnd,
-                         nullptr,
-                         rect.left,
-                         rect.top,
-                         rect.right - rect.left,
-                         rect.bottom - rect.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-            updateClientSize(hwnd);
-            savePlacement(hwnd);
         }
 
         struct ViewerOverlayConstants {
@@ -304,8 +240,10 @@ namespace virtualdesktop_openxr {
     } // namespace
 
     void OpenXrRuntime::createMirrorWindow() {
-        const auto& eyeSize = m_cachedEyeInfo[xr::StereoView::Left].DistortedViewport.Size;
-        g_eyeAspect = eyeSize.h > 0 ? (float)eyeSize.w / eyeSize.h : 1.f;
+        // The panes show the eye's FOV linearly in tangent space: that is its aspect ratio.
+        const XrFovf& fov = m_cachedEyeFov[xr::StereoView::Left];
+        const float tanWidth = tan(fov.angleRight) - tan(fov.angleLeft), tanHeight = tan(fov.angleUp) - tan(fov.angleDown);
+        g_eyeAspect = tanWidth > 0 && tanHeight > 0 ? tanWidth / tanHeight : 1.f;
         g_clientWidth = g_clientHeight = 0;
         g_fps = 0;
 
@@ -350,9 +288,6 @@ namespace virtualdesktop_openxr {
             const bool restored = loadPlacement(placement);
             if (!restored) {
                 placement = getDefaultPlacement(hwnd, getAspect());
-            } else {
-                // Keep the saved width; fix the height if the eye aspect ratio or the layout changed since it was saved.
-                fitHeightToLayout(hwnd, placement);
             }
             SetWindowPos(hwnd,
                          HWND_TOPMOST,
@@ -379,7 +314,6 @@ namespace virtualdesktop_openxr {
             // The cursor over the eye panes is the emulated gaze.
             m_emulatedGaze.SetViewerWindow(hwnd);
             phantomhmd::UiMode::Get().SetViewerWindow(hwnd);
-            phantomhmd::ViewerView::Get().SetViewerWindow(hwnd);
 
             // The window menu opens the settings panel.
             if (HMENU menu = GetSystemMenu(hwnd, FALSE)) {
@@ -417,7 +351,6 @@ namespace virtualdesktop_openxr {
 
             m_emulatedGaze.SetViewerWindow(nullptr);
             phantomhmd::UiMode::Get().SetViewerWindow(nullptr);
-            phantomhmd::ViewerView::Get().SetViewerWindow(nullptr);
 
             // Free resources ASAP.
             {
@@ -480,24 +413,56 @@ namespace virtualdesktop_openxr {
             dxgiFactory->MakeWindowAssociation(m_mirrorWindowHwnd, DXGI_MWA_NO_WINDOW_CHANGES);
         }
 
-        // (Re)create the mirror texture on first use, resize, a layout or zoom change, or when the sRGB-ness of the app's
-        // layer changes. When it is filtered into the viewer anyway (another layout, or zoomed), sizes within a margin
-        // of the target are kept, so dragging the zoom slider doesn't recreate it (and skip a frame) every frame.
+        // The back buffers follow the window's size, every frame it changes (the image is letterboxed in it).
+        {
+            DXGI_SWAP_CHAIN_DESC1 swapchainDesc{};
+            m_mirrorWindowSwapchain->GetDesc1(&swapchainDesc);
+            if (swapchainDesc.Width != width || swapchainDesc.Height != height) {
+                if (FAILED(m_mirrorWindowSwapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) {
+                    return;
+                }
+            }
+        }
+
+        // (Re)create the mirror texture on first use, when the panes' size or the zoom changes it, or when the
+        // sRGB-ness of the app's layer changes. At 1x it is exactly the panes' size, so it is drawn 1:1; zoomed in,
+        // sizes within a margin of the target are kept, so dragging the zoom slider (or the window's edge) doesn't
+        // recreate it every frame. Until a new one is created, the current one is drawn (filtered) into the new size.
         UINT mirrorWidth = 0, mirrorHeight = 0;
         getViewerMirrorSize(width, height, mirrorWidth, mirrorHeight);
-        const bool exactCopy = mirrorWidth == width && mirrorHeight == height;
         bool needNewMirror = !m_mirrorTexture;
         if (m_mirrorTexture) {
             D3D11_TEXTURE2D_DESC mirrorDesc;
             m_mirrorTexture->GetDesc(&mirrorDesc);
-            const bool currentIsCopy = mirrorDesc.Width == width && mirrorDesc.Height == height;
-            // A mirror texture of the window's size is fine for any layout (it is then filtered into the viewer).
-            const bool sizeOk = exactCopy ? currentIsCopy
-                                          : mirrorDesc.Width >= mirrorWidth * 0.9f && mirrorDesc.Width <= mirrorWidth * 1.5f &&
-                                                mirrorDesc.Height >= mirrorHeight * 0.9f &&
-                                                mirrorDesc.Height <= mirrorHeight * 1.5f;
+            const bool sizeOk = phantomhmd::ViewerView::Get().GetZoom() <= 1.f
+                                    ? mirrorDesc.Width == mirrorWidth && mirrorDesc.Height == mirrorHeight
+                                    : mirrorDesc.Width >= mirrorWidth * 0.9f && mirrorDesc.Width <= mirrorWidth * 1.5f &&
+                                          mirrorDesc.Height >= mirrorHeight * 0.9f &&
+                                          mirrorDesc.Height <= mirrorHeight * 1.5f;
             needNewMirror = !sizeOk || isSRGBFormat(mirrorDesc.Format) != preferSRGB;
         }
+
+        if (m_mirrorTexture) {
+            TraceLocalActivity(presentMirrorWindow);
+            TraceLoggingWriteStart(presentMirrorWindow, "PresentMirrorWindow");
+
+            // Let those fail silently so we never crash or stall the application.
+            ComPtr<ID3D11Texture2D> backBuffer;
+            if (SUCCEEDED(m_mirrorWindowSwapchain->GetBuffer(0, IID_PPV_ARGS(backBuffer.ReleaseAndGetAddressOf())))) {
+                drawViewerImage(backBuffer.Get(), width, height);
+                drawViewerOverlays(backBuffer.Get(), width, height);
+                if (m_captureThisFrame) {
+                    captureViewerImage(backBuffer.Get(), width, height);
+                }
+                backBuffer.Reset();
+                // DO_NOT_WAIT: if the desktop compositor is behind (eg: 60 Hz desktop, 90 Hz app), drop this frame
+                // rather than blocking the app's frame loop.
+                m_mirrorWindowSwapchain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+            }
+
+            TraceLoggingWriteStop(presentMirrorWindow, "PresentMirrorWindow");
+        }
+
         if (needNewMirror) {
             TraceLoggingWrite(g_traceProvider,
                               "MirrorWindow",
@@ -515,12 +480,6 @@ namespace virtualdesktop_openxr {
                 m_ovrMirrorSwapChain = nullptr;
             }
 
-            DXGI_SWAP_CHAIN_DESC1 swapchainDesc{};
-            m_mirrorWindowSwapchain->GetDesc1(&swapchainDesc);
-            if (swapchainDesc.Width != width || swapchainDesc.Height != height) {
-                CHECK_HRCMD(m_mirrorWindowSwapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0));
-            }
-
             ovrMirrorTextureDesc mirrorDesc{};
             mirrorDesc.Format = preferSRGB ? OVR_FORMAT_R8G8B8A8_UNORM_SRGB : OVR_FORMAT_R8G8B8A8_UNORM;
             mirrorDesc.Width = mirrorWidth;
@@ -530,50 +489,19 @@ namespace virtualdesktop_openxr {
                 m_ovrSession, m_ovrSubmissionDevice.Get(), &mirrorDesc, &m_ovrMirrorSwapChain));
             CHECK_OVRCMD(ovr_GetMirrorTextureBufferDX(
                 m_ovrSession, m_ovrMirrorSwapChain, IID_PPV_ARGS(m_mirrorTexture.ReleaseAndGetAddressOf())));
-
-            // The new mirror texture is only drawn into from the next ovr_EndFrame().
-            return;
+            // The new mirror texture is drawn into from the next ovr_EndFrame().
         }
-
-        TraceLocalActivity(presentMirrorWindow);
-        TraceLoggingWriteStart(presentMirrorWindow, "PresentMirrorWindow");
-
-        // Let those fail silently so we never crash or stall the application.
-        ComPtr<ID3D11Texture2D> backBuffer;
-        if (SUCCEEDED(m_mirrorWindowSwapchain->GetBuffer(0, IID_PPV_ARGS(backBuffer.ReleaseAndGetAddressOf())))) {
-            D3D11_TEXTURE2D_DESC mirrorDesc;
-            m_mirrorTexture->GetDesc(&mirrorDesc);
-            const phantomhmd::ViewerView& view = phantomhmd::ViewerView::Get();
-            if (mirrorDesc.Width == width && mirrorDesc.Height == height &&
-                view.GetLayout() == phantomhmd::ViewerLayout::SideBySide && view.GetZoom() <= 1.f) {
-                m_ovrSubmissionContext->CopyResource(backBuffer.Get(), m_mirrorTexture.Get());
-            } else {
-                drawViewerImage(backBuffer.Get(), width, height);
-            }
-            drawViewerOverlays(backBuffer.Get(), width, height);
-            if (m_captureThisFrame) {
-                captureViewerImage(backBuffer.Get(), width, height);
-            }
-            // DO_NOT_WAIT: if the desktop compositor is behind (eg: 60 Hz desktop, 90 Hz app), drop this frame rather
-            // than blocking the app's frame loop.
-            m_mirrorWindowSwapchain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
-        }
-
-        TraceLoggingWriteStop(presentMirrorWindow, "PresentMirrorWindow");
     }
 
-    // Side by side at 1x: the window's size, so the mirror texture is the viewer's image. Otherwise each eye's image is
-    // drawn at its pane's size times the zoom, so the zoomed part has a mirror pixel per viewer pixel; but no larger
-    // than the eye's own image (the composited image in a quad views session) unless that is smaller than the pane.
+    // Each eye's image is drawn at its pane's size times the zoom, so there is a mirror pixel per viewer pixel (at 1x
+    // exactly); but no larger than the eye's own image (the composited image in a quad views session) unless that is
+    // smaller than the pane.
     void OpenXrRuntime::getViewerMirrorSize(UINT width, UINT height, UINT& mirrorWidth, UINT& mirrorHeight) const {
         const phantomhmd::ViewerView& view = phantomhmd::ViewerView::Get();
         const phantomhmd::ViewerLayout layout = view.GetLayout();
         const float zoom = view.GetZoom();
         mirrorWidth = width;
         mirrorHeight = height;
-        if (layout == phantomhmd::ViewerLayout::SideBySide && zoom <= 1.f) {
-            return;
-        }
         const phantomhmd::ViewerPanes panes =
             phantomhmd::ViewerPanes::Make((float)width, (float)height, layout, zoom, m_cachedEyeFov);
         if (!panes.count) {
@@ -602,8 +530,8 @@ namespace virtualdesktop_openxr {
         mirrorHeight = std::max(1u, (UINT)std::lround(eyeHeight));
     }
 
-    // Called from updateMirrorWindow() (frame thread, mirror mutex held) instead of copying the mirror texture: draws
-    // each eye pane from its part of the mirror texture, filtered.
+    // Called from updateMirrorWindow() (frame thread, mirror mutex held): draws each eye pane from its part of the
+    // mirror texture (filtered, unless it is drawn 1:1), and black around them.
     void OpenXrRuntime::drawViewerImage(ID3D11Texture2D* backBuffer, UINT width, UINT height) {
         D3D11_TEXTURE2D_DESC mirrorDesc;
         m_mirrorTexture->GetDesc(&mirrorDesc);
@@ -942,9 +870,14 @@ namespace virtualdesktop_openxr {
             }
             break;
 
-        case WM_SIZING:
-            constrainSizing(hwnd, wParam, reinterpret_cast<RECT*>(lParam));
-            return TRUE;
+        case WM_GETMINMAXINFO: {
+            // Any size (the eye panes are letterboxed in it), but not too small to use.
+            const SIZE frame = getFrameSize(hwnd);
+            auto* const info = reinterpret_cast<MINMAXINFO*>(lParam);
+            info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x, k_minClientHeight + frame.cx);
+            info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y, k_minClientHeight + frame.cy);
+            return 0;
+        }
 
         case WM_SIZE:
             updateClientSize(hwnd);
@@ -952,10 +885,6 @@ namespace virtualdesktop_openxr {
 
         case WM_EXITSIZEMOVE:
             savePlacement(hwnd);
-            return 0;
-
-        case phantomhmd::ViewerView::k_layoutChangedMessage:
-            refitToLayout(hwnd);
             return 0;
 
         case WM_DPICHANGED: {

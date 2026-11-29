@@ -1,12 +1,15 @@
 # Scripted check of the viewer layout and zoom (Phase 13): runs quadtest --ui once per layout/zoom case on this repo's
-# PhantomHMD build, with the case set in settings.json (restored afterwards). In each case it checks the viewer's
-# client area has the layout's aspect ratio, points at the UI through each eye pane and prints what quadtest saw (the
-# UI window's GetCursorPos and the emulated gaze) next to what that pane point should give, and saves a capture of the
-# viewer to bin\layout-<case>.png. The last case also changes the layout (Right Ctrl + Y) and the zoom (Right Ctrl +
-# the wheel, Right Ctrl + 0) while running.
-# Usage: Test-ViewerLayout.ps1 [-Cases 'both-1','stacked-2'] [-Runtime <manifest>]
+# PhantomHMD build, with the case set in settings.json (restored afterwards). A case is <layout>-<zoom>[-wide|-tall]:
+# wide and tall also set the viewer window to a 1600x500 or 600x1000 placement, so the panes are letterboxed. In each
+# case it points at the UI through each eye pane (the panes fill the largest box of the layout's aspect ratio in the
+# client area, centred) and prints what quadtest saw (the UI window's GetCursorPos and the emulated gaze) next to what
+# that pane point should give, and saves a capture of the viewer to bin\layout-<case>.png. The live case also changes
+# the layout (Right Ctrl + Y) and the zoom (Right Ctrl + the wheel, Right Ctrl + 0) while running, checks the window
+# keeps its size, then resizes it and saves bin\layout-live-resized.png.
+# Usage: Test-ViewerLayout.ps1 [-Cases 'both-1','stacked-2-wide'] [-Runtime <manifest>]
 # The cursor is moved and keys are pressed by this script: don't touch the mouse or keyboard while it runs.
-param([string[]]$Cases = @('both-1', 'stacked-1', 'left-1', 'right-1', 'both-2', 'stacked-2', 'left-4', 'live'),
+param([string[]]$Cases = @('both-1', 'stacked-1', 'left-1', 'right-1', 'both-2', 'stacked-2', 'left-4',
+                          'both-1-tall', 'left-2-wide', 'stacked-1-wide', 'live'),
       [string]$Runtime = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -23,6 +26,7 @@ public static class LayoutTestWin {
   [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int c, uint f);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
@@ -63,12 +67,20 @@ function Move-To([int]$x, [int]$y) {
 # The default preset: FOV +-57.5 deg both ways, IPD 63 mm, head at the origin. quadtest --ui: a 960x540 window
 # mirrored as a 1.0 x 0.5625 m quad 1 m ahead.
 $T = [Math]::Tan(57.5 * [Math]::PI / 180)
+# The panes as viewer_layout.cpp lays them out: one eye's aspect ratio is its FOV's (1 here).
 function Get-Panes([string]$layout, [double]$w, [double]$h) {
+    $sx = if ($layout -eq 'both') { 2 } else { 1 }
+    $sy = if ($layout -eq 'stacked') { 2 } else { 1 }
+    $aspect = $sx / $sy
+    $bw = $w; $bh = $w / $aspect
+    if ($bh -gt $h) { $bh = $h; $bw = $h * $aspect }
+    $pw = [Math]::Floor($bw / $sx + 0.001); $ph = [Math]::Floor($bh / $sy + 0.001)
+    $x0 = [Math]::Floor(($w - $pw * $sx) / 2); $y0 = [Math]::Floor(($h - $ph * $sy) / 2)
     switch ($layout) {
-        'both'    { @(@{eye = 0; x = 0; y = 0; w = $w / 2; h = $h}, @{eye = 1; x = $w / 2; y = 0; w = $w / 2; h = $h}) }
-        'stacked' { @(@{eye = 0; x = 0; y = 0; w = $w; h = $h / 2}, @{eye = 1; x = 0; y = $h / 2; w = $w; h = $h / 2}) }
-        'left'    { @(@{eye = 0; x = 0; y = 0; w = $w; h = $h}) }
-        'right'   { @(@{eye = 1; x = 0; y = 0; w = $w; h = $h}) }
+        'both'    { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}, @{eye = 1; x = $x0 + $pw; y = $y0; w = $pw; h = $ph}) }
+        'stacked' { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}, @{eye = 1; x = $x0; y = $y0 + $ph; w = $pw; h = $ph}) }
+        'left'    { @(@{eye = 0; x = $x0; y = $y0; w = $pw; h = $ph}) }
+        'right'   { @(@{eye = 1; x = $x0; y = $y0; w = $pw; h = $ph}) }
     }
 }
 # What pointing at (u, v) of a pane should give: the UI window pixel and the gaze (degrees).
@@ -95,11 +107,19 @@ $originalSettings = if (Test-Path $settingsFile) { [IO.File]::ReadAllText($setti
 
 try {
 foreach ($case in $Cases) {
-    $layout, $zoomText = $case -split '-'
+    $layout, $zoomText, $shape = $case -split '-'
     if ($case -eq 'live') { $layout = 'both'; $zoomText = '1' }
     $zoom = [double]$zoomText
     $settings = if ($originalSettings) { $originalSettings | ConvertFrom-Json } else { [pscustomobject]@{} }
     foreach ($k in 'viewer_layout', 'viewer_zoom', 'ui_mode', 'gaze_source') { $settings.PSObject.Properties.Remove($k) }
+    if ($shape) {
+        $size = if ($shape -eq 'wide') { @(1600, 500) } else { @(600, 1000) }
+        foreach ($k in 'viewer_left', 'viewer_top', 'viewer_right', 'viewer_bottom') { $settings.PSObject.Properties.Remove($k) }
+        $settings | Add-Member viewer_left 100
+        $settings | Add-Member viewer_top 100
+        $settings | Add-Member viewer_right (100 + $size[0])
+        $settings | Add-Member viewer_bottom (100 + $size[1])
+    }
     $settings | Add-Member viewer_layout $layout
     $settings | Add-Member viewer_zoom $zoom
     $settings | Add-Member ui_mode 1
@@ -107,7 +127,7 @@ foreach ($case in $Cases) {
     [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4))
 
     $log = Join-Path $here "bin\layout-$case.out"
-    $p = Start-Process $exe -ArgumentList @('--seconds', 14, '--ui') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
+    $p = Start-Process $exe -ArgumentList @('--seconds', $(if ($case -eq 'live') { 24 } else { 14 }), '--ui') -PassThru -WindowStyle Minimized -RedirectStandardOutput $log
     Start-Sleep -Seconds 4
     $h = [LayoutTestWin]::FindWindow('PhantomHMDViewerWindow', $N)
     if ($h -eq [IntPtr]::Zero) { "${case}: viewer window not found"; $p.WaitForExit(30000) | Out-Null; continue }
@@ -115,12 +135,11 @@ foreach ($case in $Cases) {
     [LayoutTestWin]::GetClientRect($h, [ref]$c) | Out-Null
     $o = New-Object LayoutTestWin+POINT
     [LayoutTestWin]::ClientToScreen($h, [ref]$o) | Out-Null
-    # The client aspect ratio over the layout's factor is one eye's aspect ratio: the same in every case.
-    $factor = @{both = 2; stacked = 0.5; left = 1; right = 1}
-    "=== $case : client $($c.R)x$($c.B), aspect {0:F3}, eye aspect {1:F3} (same in every case)" -f ($c.R / $c.B), ($c.R / $c.B / $factor[$layout])
+    $panes = Get-Panes $layout $c.R $c.B
+    "=== $case : client $($c.R)x$($c.B), panes " + (($panes | ForEach-Object { "$($_.w)x$($_.h) at $($_.x),$($_.y)" }) -join ', ')
 
     $expected = @()
-    foreach ($pane in (Get-Panes $layout $c.R $c.B)) {
+    foreach ($pane in $panes) {
         foreach ($uv in @(@(0.6, 0.55), @(0.4, 0.45))) {
             $x = $o.X + [int]($pane.x + $uv[0] * $pane.w); $y = $o.Y + [int]($pane.y + $uv[1] * $pane.h)
             Move-To $x ($y + 2); Start-Sleep -Milliseconds 50; Move-To $x $y
@@ -136,12 +155,12 @@ foreach ($case in $Cases) {
     $bmp.Save((Join-Path $here "bin\layout-$case.png")); $g.Dispose(); $bmp.Dispose()
 
     if ($case -eq 'live') {
-        # Right Ctrl + Y: next layout (stacked); the window keeps its width and gets 4 times the height (capped to the
-        # work area). Then 4 wheel notches while looking: 2x.
+        # Right Ctrl + Y: next layout (stacked), letterboxed in the same window. Then 4 wheel notches while looking: 2x.
+        $before = "$($c.R)x$($c.B)"
         Move-To ($o.X + 20) ($o.Y - 60)
         Send-LookKey 0x59 0x15; Start-Sleep -Milliseconds 800
         [LayoutTestWin]::GetClientRect($h, [ref]$c) | Out-Null
-        "after Right Ctrl + Y (stacked): client $($c.R)x$($c.B), eye aspect {0:F3}" -f ($c.R / $c.B / 0.5)
+        "after Right Ctrl + Y (stacked): client $($c.R)x$($c.B) (was $before)"
         Send-LookWheel 4; Start-Sleep -Milliseconds 800
         [LayoutTestWin]::GetWindowRect($h, [ref]$r) | Out-Null
         $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -153,7 +172,22 @@ foreach ($case in $Cases) {
         Send-LookKey 0x59 0x15; Start-Sleep -Milliseconds 300
         Send-LookKey 0x59 0x15; Start-Sleep -Milliseconds 800
         [LayoutTestWin]::GetClientRect($h, [ref]$c) | Out-Null
-        "after 3 more Right Ctrl + Y (back to both): client $($c.R)x$($c.B), eye aspect {0:F3}" -f ($c.R / $c.B / 2)
+        "after 3 more Right Ctrl + Y (back to both): client $($c.R)x$($c.B) (was $before)"
+        # Zoomed in, resize the window (any shape) while running, then capture: the image must fill the new size,
+        # letterboxed, with nothing stale at the edges.
+        Send-LookWheel 3; Start-Sleep -Milliseconds 300
+        [LayoutTestWin]::GetWindowRect($h, [ref]$r) | Out-Null
+        foreach ($step in 0..10) {
+            [LayoutTestWin]::SetWindowPos($h, [IntPtr]::Zero, $r.L, $r.T, 600 + 20 * $step, 900 - 30 * $step, 0x14) | Out-Null
+            Start-Sleep -Milliseconds 30
+        }
+        Start-Sleep -Milliseconds 800
+        [LayoutTestWin]::GetWindowRect($h, [ref]$r) | Out-Null
+        $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+        $bmp.Save((Join-Path $here "bin\layout-live-resized.png")); $g.Dispose(); $bmp.Dispose()
+        Send-LookKey 0x30 0x0B; Start-Sleep -Milliseconds 300
     }
     Move-To ($o.X + 20) ($o.Y - 60)
     $p.WaitForExit(30000) | Out-Null

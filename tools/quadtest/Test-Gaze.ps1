@@ -74,10 +74,11 @@ $c = New-Object GazeTestWin+RECT
 [GazeTestWin]::GetClientRect($h, [ref]$c) | Out-Null
 $o = New-Object GazeTestWin+POINT
 [GazeTestWin]::ClientToScreen($h, [ref]$o) | Out-Null
-$pane = [int]($c.R / 2)
+# Side by side, letterboxed in the client area: square panes here (the default preset's FOV is square).
+$pane = [Math]::Floor([Math]::Min($c.R / 2, $c.B)); $x0 = [Math]::Floor(($c.R - 2 * $pane) / 2); $y0 = [Math]::Floor(($c.B - $pane) / 2)
 function Move-ToPane([int]$eye, [double]$u, [double]$v) {
-    $x = $o.X + $eye * $pane + [int]($u * $pane)
-    $y = $o.Y + [int]($v * $c.B)
+    $x = $o.X + [int]($x0 + $eye * $pane + $u * $pane)
+    $y = $o.Y + [int]($y0 + $v * $pane)
     [GazeTestWin]::SetCursorPos($x, $y) | Out-Null
 }
 function Capture([string]$name) {

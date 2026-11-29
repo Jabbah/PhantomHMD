@@ -86,7 +86,10 @@ try {
         if ($case.Cursor) {
             $c = New-Object InspectWin+RECT; [InspectWin]::GetClientRect($h, [ref]$c) | Out-Null
             $pt = New-Object InspectWin+POINT
-            $pt.X = [int]($c.R / 2 * $case.Cursor[0]); $pt.Y = [int]($c.B * $case.Cursor[1])
+            # Side by side, letterboxed in the client area: square panes here (the default preset's FOV is square).
+            $pane = [Math]::Floor([Math]::Min($c.R / 2, $c.B))
+            $pt.X = [int]([Math]::Floor(($c.R - 2 * $pane) / 2) + $pane * $case.Cursor[0])
+            $pt.Y = [int]([Math]::Floor(($c.B - $pane) / 2) + $pane * $case.Cursor[1])
             [InspectWin]::ClientToScreen($h, [ref]$pt) | Out-Null
             [InspectWin]::SetCursorPos($pt.X, $pt.Y) | Out-Null
         }

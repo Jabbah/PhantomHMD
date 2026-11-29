@@ -80,24 +80,44 @@ namespace phantomhmd {
             pane.up = centreY + halfY;
         };
 
+        // The panes fill the largest box of the layout's aspect ratio that fits in the client area, centred (black
+        // bars around it). One eye's aspect ratio is its FOV's, as the image is linear in tangent space.
+        const XrFovf& f0 = fov[layout == ViewerLayout::RightEye ? 1 : 0];
+        const float tanWidth = std::tan(f0.angleRight) - std::tan(f0.angleLeft);
+        const float tanHeight = std::tan(f0.angleUp) - std::tan(f0.angleDown);
+        const float eyeAspect = tanWidth > 0 && tanHeight > 0 ? tanWidth / tanHeight : 1.f;
+        const float aspect = GetViewerAspect(layout, eyeAspect);
+        // Whole pixels (and an even split for two panes), so a mirror image of the pane's size is drawn 1:1.
+        const uint32_t splitX = layout == ViewerLayout::SideBySide ? 2 : 1;
+        const uint32_t splitY = layout == ViewerLayout::Stacked ? 2 : 1;
+        float boxWidth = clientWidth, boxHeight = clientWidth / aspect;
+        if (boxHeight > clientHeight) {
+            boxHeight = clientHeight;
+            boxWidth = clientHeight * aspect;
+        }
+        const float paneWidth = std::max(1.f, std::floor(boxWidth / splitX + 0.001f));
+        const float paneHeight = std::max(1.f, std::floor(boxHeight / splitY + 0.001f));
+        const float x0 = std::floor((clientWidth - paneWidth * splitX) / 2);
+        const float y0 = std::floor((clientHeight - paneHeight * splitY) / 2);
+
         switch (layout) {
         default:
         case ViewerLayout::SideBySide:
             result.count = 2;
             for (uint32_t eye = 0; eye < 2; eye++) {
-                result.panes[eye] = {eye, eye * clientWidth / 2, 0, clientWidth / 2, clientHeight};
+                result.panes[eye] = {eye, x0 + eye * paneWidth, y0, paneWidth, paneHeight};
             }
             break;
         case ViewerLayout::Stacked:
             result.count = 2;
             for (uint32_t eye = 0; eye < 2; eye++) {
-                result.panes[eye] = {eye, 0, eye * clientHeight / 2, clientWidth, clientHeight / 2};
+                result.panes[eye] = {eye, x0, y0 + eye * paneHeight, paneWidth, paneHeight};
             }
             break;
         case ViewerLayout::LeftEye:
         case ViewerLayout::RightEye:
             result.count = 1;
-            result.panes[0] = {layout == ViewerLayout::LeftEye ? 0u : 1u, 0, 0, clientWidth, clientHeight};
+            result.panes[0] = {layout == ViewerLayout::LeftEye ? 0u : 1u, x0, y0, paneWidth, paneHeight};
             break;
         }
         for (uint32_t i = 0; i < result.count; i++) {
@@ -172,9 +192,6 @@ namespace phantomhmd {
         Settings::Get().SetString("viewer_layout", GetViewerLayoutName(layout));
         Settings::Get().Save();
         Log("Viewer layout: %s\n", GetViewerLayoutName(layout));
-        if (const HWND hwnd = m_viewerWindow) {
-            PostMessage(hwnd, k_layoutChangedMessage, 0, 0);
-        }
     }
 
     void ViewerView::CycleLayout() {

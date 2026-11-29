@@ -25,9 +25,9 @@
 // PhantomHMD viewer layout and zoom: which eyes the viewer shows, how they are arranged, and how far it is zoomed in.
 //
 // - Layouts: both eyes side by side (the default), stacked (left above right), the left eye only, the right eye only.
-//   The viewer's client area keeps the layout's aspect ratio; on a change the window keeps its width and top left
-//   and its height is refitted.
-// - Zoom (1x to 8x): each pane shows the central 1/zoom of its eye's image (in tangent space, about the image's
+//   The viewer window can be any size: the panes fill the largest box of the layout's aspect ratio that fits in it,
+//   centred, with black bars around it.
+// - Zoom (1x to 8x): each pane (which keeps its place and size) shows the central 1/zoom of its eye's image (in tangent space, about the image's
 //   centre), drawn from a mirror image rendered larger so it stays sharp.
 // - ViewerPanes is the one mapping between viewer pixels and each eye's view: the viewer's drawing, the emulated gaze,
 //   UI mode and the viewer overlays all use it, so they line up with what is shown.
@@ -101,7 +101,7 @@ namespace phantomhmd {
             return m_zoom;
         }
 
-        // These save to settings.json and log. A layout change asks the viewer window to refit.
+        // These save to settings.json and log.
         void SetLayout(ViewerLayout layout);
         void CycleLayout();
         // saveNow false: only set in settings.json, for the caller to save later (the panel's slider).
@@ -109,12 +109,6 @@ namespace phantomhmd {
         // By a factor of 2^(1/4) per step (4 steps double it); the wheel steps by its notches.
         void ZoomBy(float steps);
         void ResetZoom();
-
-        // The viewer window, which gets k_layoutChangedMessage when the layout changes (nullptr when it closes).
-        void SetViewerWindow(HWND hwnd) {
-            m_viewerWindow = hwnd;
-        }
-        static constexpr UINT k_layoutChangedMessage = WM_APP + 13;
 
         // For the viewer's title: "" when the default (side by side, 1x), else eg: "Left eye 2.0x".
         std::string GetStatus() const;
@@ -125,7 +119,6 @@ namespace phantomhmd {
 
         std::atomic<ViewerLayout> m_layout{ViewerLayout::SideBySide};
         std::atomic<float> m_zoom{1.f};
-        std::atomic<HWND> m_viewerWindow{nullptr};
     };
 
 } // namespace phantomhmd
